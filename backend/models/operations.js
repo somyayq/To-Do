@@ -35,10 +35,28 @@ const OperationSchema = new mongoose.Schema({
     required: true,
   },
 
-  // Target completion date (Fixed typo from 'data' to 'date')
-  termination_date: {
-    type: Date,
+  notes: { type: String, default: "", maxlength: 10000 },
+  category: { type: String, default: "General", trim: true, maxlength: 80 },
+  subtasks: [
+    {
+      _id: false,
+      id: { type: String, required: true },
+      title: { type: String, required: true, maxlength: 200 },
+      completed: { type: Boolean, default: false },
+    },
+  ],
+  recurrence: {
+    type: String,
+    enum: ["none", "daily", "weekly", "monthly"],
+    default: "none",
   },
+  recurrence_anchor: { type: Number, min: 1, max: 31 },
+  sort_order: { type: Number, default: 0 },
+  completion_count: { type: Number, default: 0, min: 0 },
+  last_completed_at: { type: Date, default: null },
+  deleted_at: { type: Date, default: null },
+  revision: { type: Number, default: 0 },
+  last_operation_id: { type: String },
 
   // Metadata tags (e.g., "Work", "Personal")
   sector_tags: [String],

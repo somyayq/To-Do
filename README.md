@@ -183,3 +183,29 @@ npm run dev
 This project is open source and available under the [MIT License].
 
 ---
+
+## Workspace controls and offline use
+
+Open a task using its title or pencil button to edit notes, category, subtasks, due date, reminder, and repeat schedule. Recurring tasks advance to their next scheduled date when completed, reset their subtasks, and retain a completion count. Monthly repeats preserve their original day where possible.
+
+Choose **My order / Drag tasks** in the sort menu to reorder tasks by dragging the grip. Move-up and move-down buttons provide keyboard and touch access. Deleting a task offers **Undo** for ten seconds.
+
+The timer button on a task opens focus mode. A running timer can be minimized and restored, and its end time is saved across reloads. The settings button in the top bar controls decorative animations, weather intensity, glass opacity, glass blur, and system reminder permission. Appearance preferences are saved on this browser and also apply to login and signup.
+
+Reminders appear in the app while Task OS is open. Optional system notifications require permission and HTTPS or localhost. Closed-app push delivery is not configured; keeping a browser tab open is required for reminder scheduling.
+
+Tasks and pending edits are saved per account on the current device. On reconnection the app retries stable, idempotent writes and asks which version to keep if a task changed elsewhere. Offline sign-in is not supported: sign in online first. The production build precaches the app and seasonal assets so a previously opened workspace can reload offline; Vite development mode does not install this service worker.
+
+Deploy the updated backend together with the frontend. Offline sync uses **PUT `/api/operations/:id`** with `agent_id`, `base_revision`, and `operation_id`; task documents now include notes, category, subtasks, recurrence, order, revision, and a deletion timestamp. Existing documents use default values. The frontend can retain local edits while an older backend is being updated.
+
+Validation:
+
+```sh
+cd frontend
+npm test
+npm run lint
+npm run build
+npm run preview
+```
+
+In another terminal, run `cd backend` and `npm test`. To check offline reloads, open the production preview, wait for its service worker to install, reload once, then switch the browser network to Offline. Create or edit a task, reload, and reconnect to check synchronization.

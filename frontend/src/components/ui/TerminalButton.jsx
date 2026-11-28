@@ -1,15 +1,29 @@
-import React from 'react';
-import { MoveRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from "lucide-react";
+import { useRef } from "react";
+import useGlassReflection from "./useGlassReflection";
 
-const TerminalButton = ({ children, onClick , disabled }) => (
-  <button 
-    type="submit"
-    onClick={onClick}
-    disabled={disabled}
-    className="w-full bg-[#00bfff] hover:bg-[#00d0ff] text-black font-bold py-4 flex items-center justify-center gap-3 tracking-[0.4em] uppercase transition-all active:scale-[0.98] shadow-[0_0_15px_rgba(0,191,255,0.3)]"
-  >
-    {children} <MoveRight size={20} />
-  </button>
-);
-
-export default TerminalButton;
+export default function TerminalButton({
+  children,
+  disabled,
+  loading,
+  ...props
+}) {
+  const buttonRef = useRef(null);
+  useGlassReflection(buttonRef);
+  return (
+    <button
+      {...props}
+      ref={buttonRef}
+      type="submit"
+      disabled={disabled || loading}
+      className="primary-button auth-submit"
+    >
+      <span>{children}</span>
+      {loading ? (
+        <Loader2 size={18} className="spin" />
+      ) : (
+        <ArrowRight size={18} />
+      )}
+    </button>
+  );
+}

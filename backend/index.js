@@ -14,6 +14,7 @@ import cors from "cors";
 import bcrypt from "bcryptjs";
 import { User } from "./models/users.js";
 import { Operation } from "./models/operations.js";
+import { createTaskSyncHandler } from "./taskSync.js";
 
 const app = express();
 app.use(express.json());
@@ -24,6 +25,8 @@ app.get("/api/health", (req, res) => {
   res.status(200).json({
     status: "ONLINE",
     message: "SYSTEM_OPERATIONAL",
+    api_version: 2,
+    features: ["task-sync", "subtasks", "recurrence", "soft-delete"],
     uptime: process.uptime(),
   });
 });
@@ -106,12 +109,16 @@ app.get("/api/operations/:agent_id", async (req, res) => {
   try {
     const operations = await Operation.find({
       agent_id: req.params.agent_id,
+      ...(req.query.includeDeleted === "true" ? {} : { deleted_at: null }),
     }).sort({ initialized_at: -1 }); // fixed: toSorted -> .sort()
     res.status(200).json(operations);
   } catch (err) {
     res.status(500).json({ message: "FETCH_ERROR" });
   }
 });
+
+// Idempotent complete task writes support durable offline queues and undo.
+app.put("/api/operations/:id", createTaskSyncHandler({ Operation, isValidObjectId: mongoose.isValidObjectId }));
 
 // ADD OPERATION
 app.post("/api/operations", async (req, res) => {
@@ -166,31 +173,46 @@ app.post("/api/operations", async (req, res) => {
 
 app.patch("/api/operations/:id", async (req, res) => {
   try {
-    const task = await Operation.findById(req.params.id);
-    // If it's already CRITICAL, make it LOW. If not, make it CRITICAL.
-    task.threat_level =
-      task.threat_level === "CRITICAL" ? "LOW_THREAT" : "CRITICAL";
-    await task.save();
+    const { directive, termination_date, reminder_time, threat_level } = req.body;
+    if (typeof directive !== "string" || !directive.trim() || directive.trim().length > 500) {
+      return res.status(400).json({ message: "Task title must contain 1 to 500 characters." });
+    }
+    if (termination_date != null && Number.isNaN(Date.parse(termination_date))) {
+      return res.status(400).json({ message: "Choose a valid due date." });
+    }
+    if (reminder_time != null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(reminder_time)) {
+      return res.status(400).json({ message: "Choose a valid reminder time." });
+    }
+    const task = await Operation.findByIdAndUpdate(req.params.id, {
+      directive: directive.trim(), termination_date: termination_date ?? null,
+      reminder_time: reminder_time ?? null, threat_level,
+    }, { new: true, runValidators: true });
+    if (!task) return res.status(404).json({ message: "Task not found. Refresh your workspace." });
     res.status(200).json(task);
   } catch (err) {
-    res.status(500).json({ message: "STAR_TOGGLE_ERROR" });
+    res.status(err.name === "ValidationError" || err.name === "CastError" ? 400 : 500)
+      .json({ message: "Could not save task. Check the details and try again." });
   }
 });
 
 // Example toggle route in index.js
 app.patch("/api/operations/:id/toggle", async (req, res) => {
-  const task = await Operation.findById(req.params.id);
-  // Switch between INITIALIZED and TERMINATED
-  task.execution_status =
-    task.execution_status === "TERMINATED" ? "INITIALIZED" : "TERMINATED";
-  await task.save();
-  res.json(task);
+  try {
+    const task = await Operation.findById(req.params.id);
+    if (!task) return res.status(404).json({ message: "Task not found. Refresh your workspace." });
+    task.execution_status = task.execution_status === "TERMINATED" ? "INITIALIZED" : "TERMINATED";
+    await task.save();
+    res.json(task);
+  } catch {
+    res.status(500).json({ message: "Could not change task status. Please try again." });
+  }
 });
 
 // PATCH: Toggle importance
 app.patch("/api/operations/:id/star", async (req, res) => {
   try {
     const task = await Operation.findById(req.params.id);
+    if (!task) return res.status(404).json({ message: "Task not found. Refresh your workspace." });
     task.threat_level =
       task.threat_level === "CRITICAL" ? "LOW_THREAT" : "CRITICAL";
     await task.save();

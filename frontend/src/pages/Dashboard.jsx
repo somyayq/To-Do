@@ -1,741 +1,952 @@
-import React, { use, useEffect, useState } from "react";
-import axios from "axios";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  LayoutGrid,
-  Star,
-  Calendar,
-  Folder,
   Archive,
-  Plus,
-  Bell,
-  RefreshCw,
-  ChevronLeft,
-  ChevronRight,
-  Settings,
+  ArrowDownWideNarrow,
   Box,
-  ShieldCheck,
-  Quote,
-  Clock,
-  Lock,
-  Trash2,
-  Power,
-  AlarmClock,
   CalendarDays,
-  CalendarSync,
+  Check,
+  CheckCheck,
+  Circle,
+  LayoutList,
+  Loader2,
+  Menu,
+  Pencil,
+  Plus,
+  Power,
+  Quote,
+  RefreshCw,
+  Search,
+  Star,
+  Trash2,
+  X,
+  Settings2,
+  Timer,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
-import { DayPicker } from "react-day-picker"; // to import the selectable calendar component
-import "react-day-picker/dist/style.css"; // default styles for the calendar
+import { DayPicker } from "react-day-picker";
+import Modal from "../components/ui/Modal";
+import GlassSelect from "../components/ui/GlassSelect";
+import DigitRain from "../components/login/DigitRain";
+import SeasonalBackground from "../components/login/SeasonalBackground";
+import useGlassReflection from "../components/ui/useGlassReflection";
+import {
+  dateKey,
+  isComplete,
+  matchesCategory,
+  selectTasks,
+} from "../lib/tasks";
+import { api } from "../lib/api";
+import useWorkspace from "../hooks/useWorkspace";
+import usePreferences from "../hooks/usePreferences";
+import useReminders from "../hooks/useReminders";
+import { newTaskId, completeTask, moveTask } from "../lib/taskFeatures";
+import AppearanceSettings from "../components/dashboard/AppearanceSettings";
+import FocusMode from "../components/dashboard/FocusMode";
+import TaskForm from "../components/dashboard/TaskForm";
+import ProfileAvatar from "../components/dashboard/ProfileAvatar";
 
-const Dashboard = () => {
-  // --- STATE MANAGEMENT ---
-  const [tasks, setTasks] = useState([]);
-  const [newDirective, setNewDirective] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [syncStatus, setSyncStatus] = useState("98.4% STABLE");
-  const [activeCategory, setActiveCategory] = useState("My Day");
-  const [terminationDate, setTerminationDate] = useState(null);
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [reminderTime, setReminderTime] = useState("");
-  const [showTimePicker, setShowTimePicker] = useState(false);
-  const [quote, setQuote] = useState({
-    text: "Efficiency is the bridge between goals and accomplishment.",
-    author: "System_Msg // 0xAF32",
-  });
-  const [quoteLoading, setQuoteLoading] = useState(false);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [selectedDay, setSelectedDay] = useState(new Date().getDate());
+const categories = [
+  {
+    label: "My Day",
+    icon: CalendarDays,
+    description: "A little focus. A lot of progress.",
+  },
+  {
+    label: "All Tasks",
+    icon: LayoutList,
+    description: "Everything on your radar, in one place.",
+  },
+  {
+    label: "Important",
+    icon: Star,
+    description: "Make room for what matters most.",
+  },
+  {
+    label: "Archived",
+    icon: Archive,
+    description: "A record of everything you’ve accomplished.",
+  },
+];
 
-  // Fetching credentials from LocalStorage (Saved during Login)
+export default function Dashboard() {
   const agentId = localStorage.getItem("agent_id");
   const agentHandle = localStorage.getItem("agent_handle") || "CORE_ADMIN";
-  const nodeId = localStorage.getItem("node_id") || "NODE_01";
-
-  const API_BASE = `${import.meta.env.VITE_API_URL}/api/operations`;
-
-  // --- LOGIC HANDLERS ---
+  const workspace = useWorkspace(agentId);
+  const tasks = workspace.tasks.filter((task) => !task.deleted_at);
+  const loading = !workspace.loaded;
+  const loadError = workspace.error;
+  const fetchTasks = workspace.refresh;
+  const [preferences] = usePreferences();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [focusTaskId, setFocusTaskId] = useState(null);
+  const [taskCategory, setTaskCategory] = useState("all");
+  const [category, setCategory] = useState("My Day");
+  const [weather, setWeather] = useState(() => {
+    const requested = import.meta.env.DEV
+      ? new URLSearchParams(window.location.search).get("season")
+      : null;
+    return ["winter", "spring", "summer", "autumn"].includes(requested)
+      ? requested
+      : "auto";
+  });
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [drawer, setDrawer] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [selectedDay, setSelectedDay] = useState(new Date());
+  const [quote, setQuote] = useState({
+    text: "Efficiency is the bridge between goals and accomplishment.",
+    author: "Daily inspiration",
+  });
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const composer = useRef(null);
+  const dashboardRef = useRef(null);
+  useGlassReflection(
+    dashboardRef,
+    ".topbar, .sidebar, .calendar-sidebar, .progress-strip, .task-row, .composer, .quote-card, .modal, button:not(.rdp-day_button), .rdp-day_button",
+  );
 
   useEffect(() => {
-    if (agentId) {
-      fetchTasks();
-    } else {
-      // Safety: If no agent ID, boot back to login
-      window.location.href = "/";
-    }
-    fetchQuote(); // Fetch the quote on component mount
+    if (!agentId) window.location.replace("/");
   }, [agentId]);
 
-  const filteredTasks = tasks.filter((task) => {
-    if (activeCategory === "Important") return task.threat_level === "CRITICAL";
-    if (activeCategory === "Archived")
-      return task.execution_status === "TERMINATED";
-    return true; // "My Day" shows all
-  });
+  useEffect(() => {
+    if (!notice || notice.type === "error") return;
+    const timer = setTimeout(() => setNotice(null), notice.undo ? 10000 : 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-  const fetchTasks = async () => {
-    setLoading(true);
+  const onReminder = useCallback(
+    (task) =>
+      setNotice({ type: "success", text: "Reminder: " + task.directive }),
+    [],
+  );
+  useReminders(workspace.tasks, agentId, preferences.notifications, onReminder);
+
+  function mutate(id, action) {
+    const task = tasks.find((item) => item._id === id);
+    if (!task) return;
     try {
-      const res = await axios.get(`${API_BASE}/${agentId}`);
-      setTasks(res.data);
-      setSyncStatus("100% SYNCED");
-    } catch (err) {
-      console.error("SYNC_FAILED", err);
-      setSyncStatus("CONNECTION_ERROR");
-    } finally {
-      setTimeout(() => setLoading(false), 500); // Small delay for "hacker" feel
-    }
-  };
-
-  const deployOperation = async (e) => {
-    // Only trigger on Enter key or button click
-    if (e.key === "Enter" && newDirective) {
-      setLoading(true);
-      console.log("Sending:", { terminationDate, reminderTime });
-      try {
-        await axios.post(`${API_BASE}`, {
-          directive: newDirective,
-          intel: "MANUAL_UPLINK",
-          threat_level: "LOW_THREAT",
-          agent_id: agentId,
-          termination_date: terminationDate
-            ? terminationDate.toISOString()
-            : null,
-          reminder_time: reminderTime || null,
-        });
-        setNewDirective("");
-        setTerminationDate(null);
-        setReminderTime("");
-        fetchTasks();
-      } catch (err) {
-        console.error("DEPLOYMENT_FAILED", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-  };
-
-  const toggleTask = async (id) => {
-    try {
-      await axios.patch(`${API_BASE}/${id}/toggle`);
-      fetchTasks(); // Refresh list to show checkbox/line-through
-    } catch (err) {
-      console.error("STATE_TRANSITION_FAILED", err);
-    }
-  };
-
-  const toggleStar = async (id) => {
-    try {
-      await axios.patch(`${API_BASE}/${id}/star`);
-      fetchTasks();
-    } catch (err) {
-      console.error("IMPORTANT_TOGGLE_FAILED", err);
-    }
-  };
-
-  const deleteTask = async (id) => {
-    try {
-      await axios.delete(`${API_BASE}/${id}`);
-      fetchTasks();
-    } catch (err) {
-      console.error("DELETION_FAILED", err);
-    }
-  };
-
-  const handleLogout = () => {
-    localStorage.clear();
-    window.location.href = "/";
-  };
-
-  // calling the frontest call to fetch the quote
-  const fetchQuote = async () => {
-    try {
-      setQuoteLoading(true);
-      const res = await axios.get(`${import.meta.env.VITE_API_URL}/api/quote`);
-
-      const quoteText = res.data[0].quote;
-      // If quote length is too long , fetch again
-      if (quoteText.length > 100) {
-        setQuoteLoading(false);
-        fetchQuote();
-        return;
-      }
-
-      setQuote({
-        text: res.data[0].quote,
-        author: res.data[0].author,
+      let next;
+      if (action === "delete")
+        next = { ...task, deleted_at: new Date().toISOString() };
+      else if (action === "star")
+        next = {
+          ...task,
+          threat_level:
+            task.threat_level === "CRITICAL" ? "LOW_THREAT" : "CRITICAL",
+        };
+      else next = completeTask(task);
+      workspace.write([next]);
+      setNotice({
+        type: "success",
+        text:
+          action === "delete"
+            ? "Task deleted."
+            : task.recurrence &&
+                task.recurrence !== "none" &&
+                action === "toggle"
+              ? "Completed. Next occurrence scheduled."
+              : "Task updated.",
+        ...(action === "delete" ? { undo: task } : {}),
       });
-    } catch (err) {
-      console.error("QUOTE_FETCH_FAILED", err);
+    } catch {
+      setNotice({
+        type: "error",
+        text: "Your browser could not save this change. Free some storage and try again.",
+      });
+    }
+  }
+
+  async function saveTask(values) {
+    try {
+      const task = editing
+        ? { ...editing, ...values }
+        : {
+            ...values,
+            _id: newTaskId(),
+            agent_id: agentId,
+            execution_status: "INITIALIZED",
+            initialized_at: new Date().toISOString(),
+            revision: 0,
+            sort_order:
+              Math.min(0, ...tasks.map((item) => item.sort_order || 0)) - 1,
+          };
+      workspace.write([task]);
+      if (editing) setEditing(null);
+      else {
+        if (!matchesCategory(task, category)) setCategory("All Tasks");
+        setSearch("");
+        setTaskCategory("all");
+      }
+      setNotice({
+        type: "success",
+        text: editing ? "Changes saved on this device." : "Task added.",
+      });
+      return true;
+    } catch {
+      setNotice({
+        type: "error",
+        text: "Could not save to this device. Your draft is still here.",
+      });
+      return false;
+    }
+  }
+
+  function reorder(id, targetId) {
+    try {
+      const ordered = selectTasks(tasks, {
+        category: "All Tasks",
+        sort: "manual",
+      });
+      const moved = moveTask(ordered, id, targetId);
+      workspace.write(
+        moved.filter(
+          (task) =>
+            task.sort_order !==
+            ordered.find((item) => item._id === task._id)?.sort_order,
+        ),
+      );
+      setSort("manual");
+    } catch {
+      setNotice({ type: "error", text: "Could not save the task order." });
+    }
+  }
+
+  function toggleSubtask(task, id) {
+    try {
+      workspace.write([
+        {
+          ...task,
+          subtasks: task.subtasks.map((item) =>
+            item.id === id ? { ...item, completed: !item.completed } : item,
+          ),
+        },
+      ]);
+    } catch {
+      setNotice({ type: "error", text: "Could not save the subtask." });
+    }
+  }
+
+  async function refreshQuote() {
+    setQuoteLoading(true);
+    try {
+      const { data } = await api.get("/quote");
+      if (!data?.[0]?.quote) throw new Error("Missing quote");
+      setQuote({ text: data[0].quote, author: data[0].author || "Unknown" });
+    } catch {
+      setNotice({
+        type: "error",
+        text: "Inspiration is offline. Try refreshing the quote later.",
+      });
     } finally {
       setQuoteLoading(false);
     }
-  };
+  }
+
+  const visible = selectTasks(tasks, { category, search, sort, taskCategory });
+  const current = categories.find((item) => item.label === category);
+  const completed = tasks.filter(isComplete).length;
+  const taskCategories = [
+    ...new Set(tasks.map((task) => task.category || "General")),
+  ].sort();
+  const dayTasks = tasks.filter(
+    (task) =>
+      task.termination_date &&
+      dateKey(new Date(task.termination_date)) === dateKey(selectedDay),
+  );
+  const navigation = (
+    <>
+      <div className="sidebar-label">WORKSPACE / PERSONAL</div>
+      <nav aria-label="Task views" className="view-nav">
+        {categories.map((item) => (
+          <button
+            key={item.label}
+            className={`nav-item ${category === item.label ? "active" : ""}`}
+            aria-current={category === item.label ? "page" : undefined}
+            onClick={() => {
+              setCategory(item.label);
+              setDrawer(null);
+            }}
+          >
+            <item.icon size={18} />
+            <span>{item.label}</span>
+            <span className="count">
+              {tasks.filter((task) => matchesCategory(task, item.label)).length}
+            </span>
+          </button>
+        ))}
+      </nav>
+      <div className="sidebar-bottom">
+        <div className="sync-card">
+          <span className={`status-dot ${loadError ? "offline" : ""}`} />
+          <div>
+            <strong>
+              {loadError
+                ? "Connection interrupted"
+                : loading
+                  ? "Syncing tasks…"
+                  : Object.keys(workspace.pending).length
+                    ? `${Object.keys(workspace.pending).length} changes pending`
+                    : workspace.online
+                      ? "Workspace synced"
+                      : "Offline workspace"}
+            </strong>
+            <p>{tasks.length} tasks in your workspace</p>
+          </div>
+        </div>
+        <button
+          className="logout"
+          onClick={() => {
+            ["agent_id", "agent_handle", "node_id"].forEach((key) =>
+              localStorage.removeItem(key),
+            );
+            window.location.assign("/");
+          }}
+        >
+          <Power size={16} /> Sign out
+        </button>
+      </div>
+    </>
+  );
+  const calendar = (
+    <>
+      <div className="section-label">
+        <CalendarDays size={16} /> YOUR SCHEDULE
+      </div>
+      <DayPicker
+        mode="single"
+        selected={selectedDay}
+        onSelect={(day) => day && setSelectedDay(day)}
+        modifiers={{
+          scheduled: tasks
+            .filter((task) => task.termination_date && !isComplete(task))
+            .map((task) => new Date(task.termination_date)),
+        }}
+        modifiersClassNames={{ scheduled: "scheduled-day" }}
+      />
+      <div className="schedule-list">
+        <h3>
+          {selectedDay.toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          })}{" "}
+          <span>/ {dayTasks.length} tasks</span>
+        </h3>
+        {dayTasks.length ? (
+          dayTasks.map((task) => (
+            <button
+              key={task._id}
+              className="schedule-task"
+              onClick={() => {
+                setDrawer(null);
+                setEditing(task);
+              }}
+            >
+              <span
+                className={`status-dot ${isComplete(task) ? "done" : ""}`}
+              />
+              <span className={isComplete(task) ? "completed-text" : ""}>
+                {task.directive}
+              </span>
+            </button>
+          ))
+        ) : (
+          <p className="muted">Nothing scheduled. A little breathing room.</p>
+        )}
+      </div>
+      <div className="quote-card">
+        <Quote size={22} />
+        <blockquote>“{quote.text}”</blockquote>
+        <div>
+          <span>{quote.author}</span>
+          <button
+            className="icon-button"
+            aria-label="Refresh inspirational quote"
+            onClick={refreshQuote}
+            disabled={quoteLoading}
+          >
+            <RefreshCw size={16} className={quoteLoading ? "spin" : ""} />
+          </button>
+        </div>
+      </div>
+    </>
+  );
 
   return (
-    <div className="min-h-screen bg-[#020b0d] text-[#6eb6c1] font-mono flex flex-col overflow-hidden select-none">
-      {/* TOP NAVIGATION BAR */}
-      <nav className="h-16 border-b border-[#112226] flex items-center justify-between px-6 bg-[#020b0d] z-20">
-        <div className="flex items-center gap-3">
-          <Box className="text-[#2CFF05]" size={28} />
-          <h1 className="text-xl font-bold tracking-[0.2em] text-white">
-            TASK_OS{" "}
-            <span className="text-[10px] opacity-40 font-normal text-[#2CFF05]">
-              V0.0.1
-            </span>
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-2 px-3 py-1 border border-[#00d0ff]/30 rounded-full bg-[#00d0ff]/5">
-            <div
-              className={`w-2 h-2 rounded-full ${loading ? "bg-yellow-400" : "bg-[#00d0ff]"} animate-pulse`}
-            ></div>
-            <span className="text-[10px] tracking-widest text-[#2CFF05]">
-              {loading ? "SYNCING..." : "SYSTEM ONLINE"}
-            </span>
-          </div>
-          <div className="flex items-center gap-4 border-l border-[#2CFF05] pl-6">
-            <Settings
-              size={18}
-              className="cursor-pointer hover:text-white transition-colors"
-            />
-            <div className="flex items-center gap-3 ml-2">
-              <div className="text-right">
-                <p className="text-[15px] font-bold text-white uppercase text-shadow-[0_0_5px_#00d0ff] tracking-[0.1em] text-[#2CFF05]">
-                  {agentHandle}
-                </p>
-                <p className="text-[9px] opacity-50 tracking-tighter">LVL_1</p>
-              </div>
-              <div className="w-10 h-10 border border-[#00d0ff] p-0.5 rounded-sm">
-                <img
-                  src={`https://api.dicebear.com/7.x/pixel-art/svg?seed=${agentHandle}`}
-                  alt="avatar"
-                  className="bg-[#112226]"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </nav>
-
-      <div className="flex-1 grid grid-cols-[225px_1fr_350px] overflow-hidden">
-        {/* LEFT SIDEBAR */}
-        <aside className="border-r border-[#112226] flex flex-col p-6 bg-[#020b0d]/50">
-          <div className="bg-[#051114] border border-[#112226] p-4 rounded-sm mb-8 flex items-center gap-4 shadow-lg shadow-black/20">
-            <div className="w-10 h-10 bg-[#00d0ff]/10 flex items-center justify-center border border-[#00d0ff]/20">
-              <RefreshCw
-                size={20}
-                className={`text-[#2CFF05] ${loading ? "animate-spin" : ""}`}
-              />
-            </div>
-            <div>
-              <p className="text-[9px] opacity-40 uppercase tracking-tighter">
-                Neural Sync
-              </p>
-              <p className="text-sm font-bold text-white">{syncStatus}</p>
-            </div>
-          </div>
-
-          <nav className="space-y-1 flex-1">
-            <SidebarItem
-              icon={Calendar}
-              label="My Day"
-              active={activeCategory === "My Day"}
-              onClick={() => setActiveCategory("My Day")}
-            />
-            <SidebarItem
-              icon={Star}
-              label="Important"
-              active={activeCategory === "Important"}
-              onClick={() => setActiveCategory("Important")}
-            />
-            <SidebarItem
-              icon={Archive}
-              label="Archived"
-              active={activeCategory === "Archived"}
-              onClick={() => setActiveCategory("Archived")}
-            />
-          </nav>
-
+    <div className="app-shell" ref={dashboardRef}>
+      <div className="dashboard-atmosphere" aria-hidden="true" />
+      <DigitRain />
+      <SeasonalBackground variant="dashboard" seasonOverride={weather} />
+      <a className="skip-link" href="#task-main">
+        Skip to tasks
+      </a>
+      <header className="topbar">
+        <div className="brand-group">
           <button
-            onClick={handleLogout}
-            className="mt-auto border border-dashed border-red-900/40 p-3 text-[10px] uppercase tracking-[0.2em] flex items-center justify-center gap-2 text-red-500/50 hover:bg-red-500/5 hover:text-red-500 transition-all"
+            className="icon-button mobile-menu"
+            aria-label="Open navigation"
+            onClick={() => setDrawer("navigation")}
           >
-            <Power size={14} /> Terminate Session
+            <Menu size={21} />
           </button>
-        </aside>
-
-        {/* CENTER PANEL: THE FEED */}
-        <main className="flex flex-col overflow-hidden bg-[#020b0d]">
-          <div
-            className="p-12 overflow-y-auto custom-scrollbar"
-            style={{ height: "calc(90vh - 110px)" }}
+          <Box className="brand-icon" size={27} />
+          <span className="brand">
+            TASK_OS<span className="brand-version"> / 01</span>
+          </span>
+        </div>
+        <div className="topbar-right">
+          <button
+            className="icon-button"
+            aria-label="Open focus mode"
+            onClick={() => {
+              setFocusTaskId(null);
+              setFocusOpen(true);
+            }}
           >
-            <header className="mb-12 flex justify-between items-end">
-              <div>
-                <h2 className="text-5xl font-bold tracking-tighter text-white">
-                  MY_DAY<span className="text-[#00d0ff]">.EXE</span>
-                </h2>
-                <p className="text-[10px] opacity-40 mt-3 uppercase tracking-[0.3em] font-mono">
-                  CYCLE_{new Date().getFullYear()}.{new Date().getMonth() + 1}.
-                  {new Date().getDate()} // UPTIME: {nodeId}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  className="p-2 border border-[#112226] hover:bg-white/5 transition-colors"
-                  onClick={fetchTasks}
-                >
-                  <RefreshCw size={16} />
-                </button>
-                <button className="p-2 border border-[#112226] hover:bg-white/5 transition-colors">
-                  <Settings size={16} />
-                </button>
-              </div>
-            </header>
-
-            <div className="space-y-3">
-              {filteredTasks.map((task) => (
-                <TaskRow
-                  key={task._id}
-                  task={task}
-                  onToggle={() => toggleTask(task._id)}
-                  onDelete={() => deleteTask(task._id)}
-                  onStar={() => toggleStar(task._id)} // <--- Add this
-                />
-              ))}
+            <Timer size={18} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Appearance and reminders"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 size={18} />
+          </button>
+          <span className="connection">
+            <span className={`status-dot ${loadError ? "offline" : ""}`} />
+            {!workspace.online
+              ? "OFFLINE"
+              : workspace.syncing
+                ? "SYNCING"
+                : Object.keys(workspace.pending).length
+                  ? "PENDING"
+                  : "CONNECTED"}
+          </span>
+          <span className="user-handle">{agentHandle}</span>
+          <ProfileAvatar key={agentHandle} handle={agentHandle} />
+        </div>
+      </header>
+      <div className="workspace">
+        <aside className="sidebar">{navigation}</aside>
+        <main id="task-main" className="task-main">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">YOUR PERSONAL COMMAND CENTER</div>
+              <h1>
+                {category.replaceAll(" ", "_").toUpperCase()}
+                <span>.EXE</span>
+              </h1>
+              <p>{current.description}</p>
             </div>
-          </div>
-
-          {/* TASK INPUT BAR */}
-          <div className="p-8 px-12 border-t border-[#112226] bg-[#020b0d] shrink-0">
-            <div className="bg-[#051114] border border-[#112226] p-4 flex items-center gap-4 focus-within:border-[#00d0ff]/50 transition-all shadow-inner">
-              <Plus
-                className="opacity-80 hover:opacity-100 hover:text-[#00d0ff] transition-all"
-                size={20}
-                onClick={() => {
-                  if (newDirective) {
-                    deployOperation({ key: "Enter" });
-                  }
-                }}
-              />
-              <input
-                type="text"
-                placeholder="Initialize new task protocol..."
-                className="flex-1 bg-transparent outline-none text-sm placeholder:opacity-20 text-white font-mono"
-                value={newDirective}
-                onChange={(e) => setNewDirective(e.target.value)}
-                onKeyDown={deployOperation}
-              />
-              {terminationDate && (
-                <span className="text-[9px] text-[#00d0ff] opacity-60 tracking-widest">
-                  {terminationDate.toLocaleDateString()}
-                </span>
-              )}
-              <div className="flex gap-5 opacity-80">
-                <div className="relative">
-                  <CalendarDays
-                    size={18}
-                    className={`cursor-pointer transition-colors ${terminationDate ? "text-[#00d0ff]" : "hover:text-[#00d0ff]"}`}
-                    onClick={() => setShowDatePicker(!showDatePicker)}
-                  />
-                  {showDatePicker && (
-                    <div className="absolute bottom-10 right-0 bg-[#051114] border border-[#00d0ff]/30 p-4 z-50 shadow-[0_0_20px_rgba(0,208,255,0.1)]">
-                      <DayPicker
-                        mode="single"
-                        selected={terminationDate}
-                        onSelect={(date) => {
-                          setTerminationDate(date);
-                          setShowDatePicker(false);
-                        }}
-                        styles={{
-                          root: {
-                            color: "#00d0ff",
-                            fontFamily: "monospace",
-                            fontSize: "12px",
-                          },
-                          caption: { color: "#ffffff" },
-                          head_cell: { color: "#00d0ff", opacity: 0.5 },
-                          day: { color: "#6eb6c1", borderRadius: "2px" },
-                          day_selected: {
-                            backgroundColor: "#00d0ff",
-                            color: "#000000",
-                          },
-                          day_today: { color: "#ffffff", fontWeight: "bold" },
-                          nav_button: { color: "#00d0ff" },
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-                <div className="relative">
-                  <AlarmClock
-                    size={18}
-                    className={`cursor-pointer transition-colors ${reminderTime ? "text-[#00d0ff] opacity-100" : "hover:text-[#00d0ff]"}`}
-                    onClick={() => setShowTimePicker(!showTimePicker)}
-                  />
-                  {showTimePicker && (
-                    <div className="absolute bottom-10 right-0 bg-[#051114] border border-[#00d0ff]/30 p-4 z-50 shadow-[0_0_20px_rgba(0,208,255,0.1)] w-48">
-                      <p className="text-[9px] tracking-[0.3em] uppercase text-[#00d0ff] mb-3 opacity-60">
-                        Set Reminder
-                      </p>
-
-                      {/* Quick options */}
-                      <div className="space-y-1 mb-3">
-                        {[
-                          {
-                            label: "Later Today",
-                            value: () => {
-                              const d = new Date();
-                              d.setHours(d.getHours() + 3);
-                              return d.toTimeString().slice(0, 5);
-                            },
-                          },
-                          { label: "Tomorrow Morning", value: () => "09:00" },
-                          { label: "Tonight", value: () => "20:00" },
-                        ].map((opt) => (
-                          <button
-                            key={opt.label}
-                            onClick={() => {
-                              setReminderTime(opt.value());
-                              setShowTimePicker(false);
-                            }}
-                            className="w-full text-left text-[10px] tracking-widest uppercase p-2 hover:bg-[#00d0ff]/10 hover:text-[#00d0ff] transition-all text-[#6eb6c1]"
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* Custom time input */}
-                      <div className="border-t border-[#112226] pt-3">
-                        <p className="text-[9px] tracking-[0.2em] uppercase opacity-40 mb-2">
-                          Custom Time
-                        </p>
-                        <input
-                          type="time"
-                          className="w-full bg-transparent text-[#00d0ff] text-xs outline-none font-mono border border-[#112226] p-2 focus:border-[#00d0ff]/50"
-                          value={reminderTime}
-                          onChange={(e) => {
-                            setReminderTime(e.target.value);
-                            setShowTimePicker(false);
-                          }}
-                        />
-                      </div>
-
-                      {/* Clear option */}
-                      {reminderTime && (
-                        <button
-                          onClick={() => {
-                            setReminderTime("");
-                            setShowTimePicker(false);
-                          }}
-                          className="w-full text-center text-[9px] tracking-widest uppercase p-2 mt-2 text-red-500/50 hover:text-red-500 transition-all"
-                        >
-                          Clear Reminder
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                {/* <CalendarSync
-                  size={18}
-                  className="cursor-pointer hover:text-[#00d0ff] transition-colors"
-                /> */}
-              </div>
-            </div>
-          </div>
-        </main>
-
-        {/* RIGHT SIDEBAR: INTEL */}
-        <aside className="border-l border-[#112226] bg-[#020b0d]/50 p-10 flex flex-col">
-          <div className="bg-[#051114] border border-[#112226] p-6 rounded-sm mb-12 relative shadow-lg">
-            <Quote
-              className="absolute -top-3 left-4 text-[#00d0ff] bg-[#051114] px-1"
-              size={24}
-            />
-            <p
-              className={`italic text-lg leading-relaxed text-white font-serif mt-2 transition-all duration-300 ${quoteLoading ? "opacity-20" : "opacity-100"}`}
-            >
-              "{quote.text}"
-            </p>
-            <div className="flex justify-between items-center mt-4">
-              <p className="text-[9px] opacity-30 tracking-[0.3em] uppercase">
-                -{quote.author}
-              </p>
+            <div className="heading-actions">
               <button
-                onClick={fetchQuote}
-                className="text-[9px] tracking-widest uppercase opacity-30 hover:opacity-100 hover:text-[#00d0ff] transition-all flex items-center gap-1"
+                className="icon-button"
+                aria-label="Refresh tasks"
+                onClick={() => fetchTasks()}
+                disabled={loading}
               >
-                <RefreshCw
-                  size={10}
-                  className={quoteLoading ? "animate-spin" : ""}
-                />
-                New
+                <RefreshCw size={18} className={loading ? "spin" : ""} />
+              </button>
+              <button
+                className="icon-button calendar-toggle"
+                aria-label="Open schedule"
+                onClick={() => setDrawer("calendar")}
+              >
+                <CalendarDays size={19} />
               </button>
             </div>
           </div>
-
-          <div className="flex-1">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="text-[10px] font-bold tracking-[04em] uppercase text-[#00d0ff]">
-                LOGS
-              </h3>
-            </div>
-            <div className="flex justify-between items-center mb-6">
-              <span className="text-xs font-bold text-white uppercase tracking-widest">
-                {currentMonth.toLocaleDateString("en-US", { month: "short" })}
-                <span className="opacity-30">
-                  .{currentMonth.getFullYear()}
-                </span>
-              </span>
-              <div className="flex gap-4">
-                <ChevronLeft
-                  size={16}
-                  className="opacity-30 cursor-pointer hover:opacity-100 hover:text-[#00d0ff] transition-all"
-                  onClick={() =>
-                    setCurrentMonth(
-                      new Date(
-                        currentMonth.getFullYear(),
-                        currentMonth.getMonth() - 1,
-                      ),
-                    )
-                  }
-                />
-
-                <ChevronRight
-                  size={16}
-                  className="opacity-30 cursor-pointer hover:opacity-100 hover:text-[#00d0ff] transition-all"
-                  onClick={() =>
-                    setCurrentMonth(
-                      new Date(
-                        currentMonth.getFullYear(),
-                        currentMonth.getMonth() + 1,
-                      ),
-                    )
-                  }
-                />
-              </div>
-            </div>
-
-            {/* Day headers */}
-            <div className="grid grid-cols-7 gap-y-3 text-[10px] text-center">
-              {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((d) => {
-                <div key={d} className="font-bold opacity-40">
-                  {d}
-                </div>;
-              })}
-
-              {/* Empty cells for first dat offset */}
-              {Array.from(
-                {
-                  length: new Date(
-                    currentMonth.getFullYear(),
-                    currentMonth.getMonth(),
-                    1,
-                  ).getDay(),
-                },
-                (_, i) => (
-                  <div key={`empty-${i}`} />
-                ),
-              )}
-
-              {/* Day cells */}
-              {Array.from(
-                {
-                  length: new Date(
-                    currentMonth.getFullYear(),
-                    currentMonth.getMonth() + 1,
-                    0,
-                  ).getDate(),
-                },
-                (_, i) => {
-                  const day = i + 1;
-                  const today = new Date();
-                  const isToday =
-                    day === today.getDate() &&
-                    currentMonth.getMonth() === today.getMonth() &&
-                    currentMonth.getFullYear() === today.getFullYear();
-
-                  const isSelected =
-                    day === selectedDay &&
-                    currentMonth.getMonth() === new Date().getMonth() &&
-                    currentMonth.getFullYear() === new Date().getFullYear();
-
-                  // to check if the task has this date or log
-                  const hasTask = tasks.some((task) => {
-                    if (!task.termination_date) return false;
-                    const taskDate = new Date(task.termination_date);
-                    return (
-                      taskDate.getDate() === day &&
-                      taskDate.getMonth() === currentMonth.getMonth() &&
-                      taskDate.getFullYear() === currentMonth.getFullYear()
-                    );
-                  });
-
-                  return (
-                    <div
-                      key={day}
-                      onClick={() => setSelectedDay(day)}
-                      className={`py-1 rounded-sm cursor-pointer transition-all relative
-            ${isToday ? "bg-[#00d0ff] text-black font-bold shadow-[0_0_10px_#00d0ff]" : ""}
-            ${isSelected && !isToday ? "border border-[#00d0ff]/50 text-[#00d0ff]" : ""}
-            ${!isToday && !isSelected ? "opacity-40 hover:opacity-100 hover:bg-white/5" : ""}
-          `}
-                    >
-                      {day}
-                      {/* Blue dot for tasks */}
-                      {hasTask && !isToday && (
-                        <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-1 h-1 bg-[#00d0ff] rounded-full"></div>
-                      )}
-                    </div>
-                  );
-                },
+          <div className="progress-strip">
+            <CheckCheck size={19} />
+            <span>
+              <strong>{completed}</strong> of {tasks.length} tasks complete
+            </span>
+            <progress
+              aria-label="Workspace completion"
+              value={completed}
+              max={tasks.length || 1}
+            />
+            <span>
+              {tasks.length ? Math.round((completed / tasks.length) * 100) : 0}%
+            </span>
+          </div>
+          <div className="task-toolbar">
+            <div className="search-field">
+              <Search size={18} />
+              <input
+                aria-label="Search tasks"
+                placeholder="Search tasks…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search && (
+                <button
+                  className="icon-button"
+                  aria-label="Clear search"
+                  onClick={() => setSearch("")}
+                >
+                  <X size={16} />
+                </button>
               )}
             </div>
-
-            {/* Tasks for selected day */}
-            {tasks.filter((task) => {
-              if (!task.termination_date) return false;
-              const taskDate = new Date(task.termination_date);
-              return (
-                taskDate.getDate() === selectedDay &&
-                taskDate.getMonth() === currentMonth.getMonth() &&
-                taskDate.getFullYear() === currentMonth.getFullYear()
-              );
-            }).length > 0 && (
-              <div className="mt-6 border-t border-[#112226] pt-4">
-                <p className="text-[9px] tracking-[0.3em] uppercase text-[#00d0ff] opacity-60 mb-3">
-                  Tasks on this day
-                </p>
-                {tasks
-                  .filter((task) => {
-                    if (!task.termination_date) return false;
-                    const taskDate = new Date(task.termination_date);
-                    return (
-                      taskDate.getDate() === selectedDay &&
-                      taskDate.getMonth() === currentMonth.getMonth() &&
-                      taskDate.getFullYear() === currentMonth.getFullYear()
-                    );
-                  })
-                  .map((task) => (
-                    <div
-                      key={task._id}
-                      className="text-[10px] tracking-widest text-[#6eb6c1] py-2 border-b border-[#112226]/50 flex items-center gap-2"
-                    >
-                      <div
-                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${task.execution_status === "TERMINATED" ? "bg-[#00d0ff]" : "bg-green-400 animate-pulse"}`}
-                      ></div>
-                      <span
-                        className={
-                          task.execution_status === "TERMINATED"
-                            ? "line-through opacity-40"
-                            : ""
-                        }
-                      >
-                        {task.directive}
-                      </span>
-                    </div>
-                  ))}
-              </div>
+            <label className="sort-field">
+              <ArrowDownWideNarrow size={17} />
+              <span className="sr-only">Sort tasks</span>
+              <GlassSelect
+                aria-label="Sort tasks"
+                value={sort}
+                onValueChange={setSort}
+                options={[
+                  { value: "manual", label: "My order / Drag tasks" },
+                  { value: "newest", label: "Newest first" },
+                  { value: "due", label: "Due date" },
+                  { value: "priority", label: "Priority" },
+                  { value: "title", label: "Alphabetical" },
+                ]}
+              />
+            </label>
+          </div>
+          <div className="category-filter">
+            <label>
+              Category{" "}
+              <GlassSelect
+                aria-label="Filter by category"
+                value={taskCategory}
+                onValueChange={setTaskCategory}
+                options={[
+                  { value: "all", label: "All categories" },
+                  ...taskCategories.map((label) => ({ value: label, label })),
+                ]}
+              />
+            </label>
+            {sort === "manual" && (
+              <span>Drag tasks or use their move buttons to reorder.</span>
             )}
           </div>
-
-          <div className="mt-auto pt-6 border-t border-[#112226] flex justify-between items-center text-[9px] opacity-30 tracking-[0.1em]">
-            <span>BUILD 4.0.22-STABLE</span>
-            <span className="flex items-center gap-2">
-              <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse shadow-[0_0_5px_green]"></div>{" "}
-              ACTIVE_NODE
-            </span>
+          <div className="task-feed custom-scrollbar">
+            {Object.entries(workspace.conflicts).map(([id, remote]) => (
+              <div className="error-panel" key={id}>
+                <p>
+                  A task changed elsewhere: {remote.directive}. Your local edit
+                  is kept until you choose.
+                </p>
+                <button
+                  className="secondary-button"
+                  onClick={() => workspace.resolve(id, true)}
+                >
+                  Keep my edit
+                </button>
+                <button
+                  className="secondary-button"
+                  onClick={() => workspace.resolve(id, false)}
+                >
+                  Use server version
+                </button>
+              </div>
+            ))}
+            <div className="list-caption">
+              <span>{search ? "SEARCH RESULTS" : "TASK QUEUE"}</span>
+              <span>
+                {visible.length} {visible.length === 1 ? "task" : "tasks"}
+              </span>
+            </div>
+            {loadError && (
+              <div className="error-panel" role="alert">
+                <p>{loadError}</p>
+                <button className="text-button" onClick={() => fetchTasks()}>
+                  Retry connection
+                </button>
+              </div>
+            )}
+            <section
+              className="task-list"
+              aria-label={`${category} tasks`}
+              aria-busy={loading}
+            >
+              {loading && tasks.length === 0 ? (
+                <div role="status">
+                  <span className="sr-only">Loading tasks</span>
+                  {[1, 2, 3].map((n) => (
+                    <div key={n} className="task-skeleton" aria-hidden="true">
+                      <div />
+                      <div />
+                    </div>
+                  ))}
+                </div>
+              ) : !loadError && visible.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">
+                    {category === "Archived" ? (
+                      <Archive size={28} />
+                    ) : (
+                      <CheckCheck size={28} />
+                    )}
+                  </div>
+                  <h2>
+                    {search
+                      ? "No matching tasks"
+                      : category === "Archived"
+                        ? "Your wins will live here"
+                        : category === "Important"
+                          ? "A clear priority list"
+                          : category === "My Day"
+                            ? "A fresh start for today"
+                            : "Your next idea starts here"}
+                  </h2>
+                  <p>
+                    {search
+                      ? "Try a different search or clear your filters."
+                      : category === "My Day"
+                        ? "Tasks due today appear here. Add one below, or explore all your tasks."
+                        : category === "Important"
+                          ? "Star a task to keep it in focus."
+                          : category === "Archived"
+                            ? "Complete a task and it will appear in your archive."
+                            : "Turn something on your mind into something you can do."}
+                  </p>
+                  {search ? (
+                    <button
+                      className="text-button"
+                      onClick={() => setSearch("")}
+                    >
+                      Clear search
+                    </button>
+                  ) : (
+                    <button
+                      className="text-button"
+                      onClick={() =>
+                        category === "My Day" || category === "Important"
+                          ? setCategory("All Tasks")
+                          : composer.current?.focus()
+                      }
+                    >
+                      {category === "My Day" || category === "Important"
+                        ? "View all tasks"
+                        : "Add your first task"}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                visible.map((task, index) => (
+                  <TaskRow
+                    key={task._id}
+                    task={task}
+                    disabled={false}
+                    busy={false}
+                    manual={sort === "manual" && category !== "Archived"}
+                    onReorder={reorder}
+                    onMoveUp={
+                      index > 0
+                        ? () => reorder(task._id, visible[index - 1]._id)
+                        : null
+                    }
+                    onMoveDown={
+                      index < visible.length - 1
+                        ? () => reorder(task._id, visible[index + 1]._id)
+                        : null
+                    }
+                    onSubtask={(id) => toggleSubtask(task, id)}
+                    onFocus={() => {
+                      setFocusTaskId(task._id);
+                      setFocusOpen(true);
+                    }}
+                    onToggle={() => mutate(task._id, "toggle")}
+                    onStar={() => mutate(task._id, "star")}
+                    onDelete={() => mutate(task._id, "delete")}
+                    onEdit={() => setEditing(task)}
+                  />
+                ))
+              )}
+            </section>
           </div>
-        </aside>
+          <TaskForm
+            onSave={saveTask}
+            defaultToday={category === "My Day"}
+            inputRef={composer}
+            categories={taskCategories}
+          />
+          <footer className="workspace-footer">
+            <span>SMALL STEPS. REAL PROGRESS.</span>
+            <span>TASK_OS / PERSONAL</span>
+          </footer>
+        </main>
+        <aside className="calendar-sidebar">{calendar}</aside>
       </div>
+      {settingsOpen && (
+        <Modal
+          title="Appearance and reminders"
+          onClose={() => setSettingsOpen(false)}
+        >
+          <AppearanceSettings weather={weather} onWeatherChange={setWeather} />
+        </Modal>
+      )}
+      <FocusMode
+        tasks={tasks.filter((task) => !isComplete(task))}
+        agentId={agentId}
+        requestedTaskId={focusTaskId}
+        open={focusOpen}
+        onClose={() => setFocusOpen(false)}
+        onOpen={() => setFocusOpen(true)}
+        onComplete={(id) => mutate(id, "toggle")}
+      />
+      {drawer && (
+        <Modal
+          title={
+            drawer === "calendar" ? "Your schedule" : "Workspace navigation"
+          }
+          onClose={() => setDrawer(null)}
+          className="drawer"
+        >
+          <div
+            className={drawer === "calendar" ? "drawer-calendar" : "drawer-nav"}
+          >
+            {drawer === "calendar" ? calendar : navigation}
+          </div>
+        </Modal>
+      )}
+      {editing && (
+        <Modal title="Edit task" onClose={() => setEditing(null)}>
+          <TaskForm
+            initial={editing}
+            categories={taskCategories}
+            onSave={saveTask}
+            onCancel={() => setEditing(null)}
+          />
+        </Modal>
+      )}
+      {notice && (
+        <div
+          className={`toast ${notice.type}`}
+          role={notice.type === "error" ? "alert" : "status"}
+        >
+          <span>
+            {notice.type === "success" && <Check size={18} />}
+            {notice.text}
+          </span>
+          {notice.undo && (
+            <button
+              className="secondary-button"
+              onClick={() => {
+                try {
+                  workspace.write([
+                    {
+                      ...notice.undo,
+                      revision:
+                        workspace.tasks.find(
+                          (task) => task._id === notice.undo._id,
+                        )?.revision ?? 0,
+                      deleted_at: null,
+                    },
+                  ]);
+                  setNotice({ type: "success", text: "Task restored." });
+                } catch {
+                  setNotice({
+                    type: "error",
+                    text: "Could not restore this task.",
+                  });
+                }
+              }}
+            >
+              Undo
+            </button>
+          )}
+          <button
+            className="icon-button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotice(null)}
+          >
+            <X size={17} />
+          </button>
+        </div>
+      )}
     </div>
   );
-};
+}
 
-// --- SUB-COMPONENTS ---
-
-const SidebarItem = ({ icon: Icon, label, count, active, onClick }) => (
-  <div
-    onClick={onClick}
-    className={`flex items-center justify-between p-3.5 cursor-pointer group transition-all duration-200 border-l-2 ${active ? "bg-[#00d0ff]/5 text-[#00d0ff] border-[#00d0ff]" : "border-transparent hover:bg-white/5 hover:text-white"}`}
-  >
-    <div className="flex items-center gap-4">
-      <Icon size={18} />
-      <span className="text-[11px] uppercase tracking-[0.2em] font-medium">
-        {label}
-      </span>
-    </div>
-    {count !== undefined && (
-      <span className={`text-[10px] ${active ? "opacity-100" : "opacity-30"}`}>
-        {count.toString().padStart(2, "0")}
-      </span>
-    )}
-  </div>
-);
-
-const TaskRow = ({ task, onToggle, onDelete, onStar }) => {
-  const isTerminated = task.execution_status === "TERMINATED";
-
+function TaskRow({
+  task,
+  disabled,
+  busy,
+  onToggle,
+  onStar,
+  onDelete,
+  onEdit,
+  manual,
+  onReorder,
+  onMoveUp,
+  onMoveDown,
+  onSubtask,
+  onFocus,
+}) {
+  const complete = isComplete(task);
+  const overdue =
+    task.termination_date &&
+    dateKey(new Date(task.termination_date)) < dateKey(new Date()) &&
+    !complete;
   return (
-    <div
-      className={`group border border-[#112226] p-5 flex items-center gap-5 bg-[#051114]/50 hover:bg-[#051114] transition-all duration-300 relative ${isTerminated ? "opacity-30 grayscale-[0.5]" : ""}`}
+    <article
+      className={`task-row ${complete ? "is-complete" : ""}`}
+      aria-busy={busy}
+      draggable={manual && !complete}
+      onDragStart={(event) => {
+        event.dataTransfer.setData("text/task-id", task._id);
+        event.dataTransfer.effectAllowed = "move";
+      }}
+      onDragOver={(event) => {
+        if (manual) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+        }
+      }}
+      onDrop={(event) => {
+        if (manual) {
+          event.preventDefault();
+          const id = event.dataTransfer.getData("text/task-id");
+          if (id) onReorder(id, task._id);
+        }
+      }}
     >
-      {/* Completion Trigger */}
-      <div
-        onClick={() => onToggle(task._id)}
-        className={`w-5 h-5 border cursor-pointer flex items-center justify-center transition-all ${isTerminated ? "bg-[#00d0ff] border-[#00d0ff] shadow-[0_0_8px_#00d0ff]" : "border-[#112226] hover:border-[#00d0ff]"}`}
+      {manual && (
+        <GripVertical size={14} className="drag-grip" aria-hidden="true" />
+      )}
+      <button
+        className="icon-button completion-button"
+        aria-label={`${complete ? "Mark incomplete" : "Complete task"}: ${task.directive}`}
+        aria-pressed={complete}
+        disabled={disabled}
+        onClick={onToggle}
       >
-        {isTerminated && <ShieldCheck size={12} className="text-[#020b0d]" />}
-      </div>
-
-      {/* Content Area */}
-      <div className="flex-1">
-        <p
-          className={`text-sm tracking-widest ${isTerminated ? "line-through" : "text-white"}`}
+        {busy ? (
+          <Loader2 size={21} className="spin" />
+        ) : complete ? (
+          <CheckCheck size={22} />
+        ) : (
+          <Circle size={22} />
+        )}
+      </button>
+      <div className="task-content">
+        <button
+          className="task-title task-title-button"
+          onClick={onEdit}
+          aria-label={"Open task details: " + task.directive}
         >
           {task.directive}
-        </p>
-        <div className="flex gap-4 mt-1.5">
-          <span className="text-[8px] flex items-center gap-1.5 tracking-[0.1em] uppercase opacity-40">
-            <Folder size={10} /> {task.intel || "GENERAL_DATA"}
-          </span>
-          {task.termination_date && (
-            <span className="text-[8px] flex items-center gap-1.5 tracking-[0.1em] uppercase opacity-50">
-              <CalendarDays size={10} />{" "}
-              {new Date(task.termination_date).toLocaleDateString()}
+        </button>
+        {task.notes && <p className="task-notes-preview">{task.notes}</p>}
+        <div className="task-meta">
+          <span>{task.category || "General"}</span>
+          {task.recurrence && task.recurrence !== "none" && (
+            <span>Repeats {task.recurrence}</span>
+          )}
+          {task.subtasks?.length > 0 && (
+            <span>
+              {task.subtasks.filter((item) => item.completed).length}/
+              {task.subtasks.length} subtasks
             </span>
           )}
-          {task.threat_level === "CRITICAL" && (
-            <span className="text-[8px] items-center gap-1.5 tracking-[0.1em] uppercase text-red-500/80">
-              <Lock size={10} /> CRITICAL_PRIORITY
+          {task.termination_date && (
+            <span className={overdue ? "overdue" : ""}>
+              <CalendarDays size={13} />
+              {overdue && "Overdue · "}
+              {new Date(task.termination_date).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })}
+            </span>
+          )}
+          {task.reminder_time && <span>Reminder {task.reminder_time}</span>}
+          {task.threat_level !== "LOW_THREAT" && (
+            <span className="priority-label">
+              {task.threat_level === "CRITICAL"
+                ? "Important"
+                : task.threat_level === "HIGH_THREAT"
+                  ? "High priority"
+                  : "Medium priority"}
             </span>
           )}
         </div>
       </div>
-
-      {/* Action Area */}
-      <div className="flex items-center gap-5">
+      {task.subtasks?.length > 0 && (
+        <div className="row-subtasks">
+          {task.subtasks.slice(0, 3).map((item) => (
+            <label key={item.id}>
+              <input
+                type="checkbox"
+                checked={item.completed}
+                onChange={() => onSubtask(item.id)}
+              />
+              <span className={item.completed ? "completed-text" : ""}>
+                {item.title}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="task-actions">
+        {manual && (
+          <>
+            <button
+              className="icon-button"
+              aria-label={"Move up: " + task.directive}
+              disabled={!onMoveUp}
+              onClick={onMoveUp}
+            >
+              <ArrowUp size={16} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label={"Move down: " + task.directive}
+              disabled={!onMoveDown}
+              onClick={onMoveDown}
+            >
+              <ArrowDown size={16} />
+            </button>
+          </>
+        )}
+        {!complete && (
+          <button
+            className="icon-button"
+            aria-label={"Focus on: " + task.directive}
+            onClick={onFocus}
+          >
+            <Timer size={16} />
+          </button>
+        )}
         <button
-          onClick={() => onDelete(task._id)}
-          className="opacity-0 group-hover:opacity-100 text-red-500/40 hover:text-red-500 transition-all p-1"
+          className="icon-button"
+          aria-label={`Edit task: ${task.directive}`}
+          disabled={disabled}
+          onClick={onEdit}
+        >
+          <Pencil size={16} />
+        </button>
+        <button
+          className={`icon-button ${task.threat_level === "CRITICAL" ? "starred" : ""}`}
+          aria-label={`Toggle importance: ${task.directive}`}
+          aria-pressed={task.threat_level === "CRITICAL"}
+          disabled={disabled}
+          onClick={onStar}
+        >
+          <Star
+            size={17}
+            fill={task.threat_level === "CRITICAL" ? "currentColor" : "none"}
+          />
+        </button>
+        <button
+          className="icon-button danger"
+          aria-label={`Delete task: ${task.directive}`}
+          disabled={disabled}
+          onClick={onDelete}
         >
           <Trash2 size={16} />
         </button>
-        <Star
-          size={18}
-          onClick={() => onStar(task._id)}
-          className={
-            task.threat_level === "CRITICAL"
-              ? "text-[#2CFF05] fill-[#2CFF05] shadow-[0_0_10px_#2CFF05]"
-              : "opacity-10 hover:opacity-50 transition-all cursor-pointer"
-          }
-        />
       </div>
-
-      {/*add the date display inside the content area*/}
-    </div>
+    </article>
   );
-};
-
-export default Dashboard;
+}

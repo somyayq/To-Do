@@ -7,11 +7,24 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "test": "node --test src/lib/*.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.2.1",
     "@tailwindcss/vite": "^4.2.0",
+    "@tsparticles/basic": "^4.6.0",
+    "@tsparticles/engine": "^4.6.0",
+    "@tsparticles/interaction-external-attract": "^4.6.0",
+    "@tsparticles/interaction-external-repulse": "^4.6.0",
+    "@tsparticles/path-perlin-noise": "^4.6.0",
+    "@tsparticles/plugin-emitters": "^4.6.0",
+    "@tsparticles/plugin-emitters-shape-square": "^4.6.0",
+    "@tsparticles/plugin-interactivity": "^4.6.0",
+    "@tsparticles/shape-image": "^4.6.0",
+    "@tsparticles/updater-roll": "^4.6.0",
+    "@tsparticles/updater-rotate": "^4.6.0",
+    "@tsparticles/updater-wobble": "^4.6.0",
     "axios": "^1.13.5",
     "lucide-react": "^0.575.0",
     "react": "^19.2.0",
@@ -31,6 +44,7 @@
     "globals": "^16.5.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.2.1",
-    "vite": "^7.3.1"
+    "vite": "^7.3.1",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }
