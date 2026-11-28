@@ -5,7 +5,6 @@ import TerminalInput from "../ui/TerminalInput";
 import TerminalButton from "../ui/TerminalButton";
 import StatusHeader from "./StatusHeader";
 import SystemFooter from "./SystemFooter";
-import DigitRain from "./DigitRain";
 import GlassCard from "./GlassCard";
 import SeasonalBackground from "./SeasonalBackground";
 import { api, errorMessage } from "../../lib/api";
@@ -75,7 +74,6 @@ export default function AuthPage({ register = false }) {
 
   return (
     <div className={`auth-shell ${register ? "auth-signup" : "auth-login"}`}>
-      <DigitRain />
       <StatusHeader />
       <SeasonalBackground />
       <main className="auth-main">

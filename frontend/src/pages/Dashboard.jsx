@@ -7,6 +7,7 @@ import {
   Check,
   CheckCheck,
   Circle,
+  CircleHelp,
   LayoutList,
   Loader2,
   Menu,
@@ -28,7 +29,6 @@ import {
 import { DayPicker } from "react-day-picker";
 import Modal from "../components/ui/Modal";
 import GlassSelect from "../components/ui/GlassSelect";
-import DigitRain from "../components/login/DigitRain";
 import SeasonalBackground from "../components/login/SeasonalBackground";
 import useGlassReflection from "../components/ui/useGlassReflection";
 import {
@@ -46,6 +46,7 @@ import AppearanceSettings from "../components/dashboard/AppearanceSettings";
 import FocusMode from "../components/dashboard/FocusMode";
 import TaskForm from "../components/dashboard/TaskForm";
 import ProfileAvatar from "../components/dashboard/ProfileAvatar";
+import WorkspaceTour from "../components/dashboard/WorkspaceTour";
 
 const categories = [
   {
@@ -80,6 +81,17 @@ export default function Dashboard() {
   const fetchTasks = workspace.refresh;
   const [preferences] = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const tourKey = `task-os.workspace-tour.${agentId}`;
+  const [tour, setTour] = useState(() => {
+    if (!agentId) return { open: false, step: 0, paused: false };
+    try {
+      const saved = localStorage.getItem(tourKey);
+      const paused = saved?.startsWith("paused:") ?? false;
+      return { open: !saved, step: paused ? Number(saved.slice(7)) : 0, paused };
+    } catch {
+      return { open: true, step: 0, paused: false };
+    }
+  });
   const [focusOpen, setFocusOpen] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState(null);
   const [taskCategory, setTaskCategory] = useState("all");
@@ -104,6 +116,7 @@ export default function Dashboard() {
   });
   const [quoteLoading, setQuoteLoading] = useState(false);
   const composer = useRef(null);
+  const viewHeading = useRef(null);
   const dashboardRef = useRef(null);
   useGlassReflection(
     dashboardRef,
@@ -126,6 +139,55 @@ export default function Dashboard() {
     [],
   );
   useReminders(workspace.tasks, agentId, preferences.notifications, onReminder);
+
+  function saveTourStatus(status) {
+    try {
+      localStorage.setItem(tourKey, status);
+    } catch {
+      // The guide can still be used during the current visit.
+    }
+  }
+
+  function openTour(restart = false) {
+    setSettingsOpen(false);
+    setDrawer(null);
+    setTour((current) => ({
+      open: true,
+      step: restart ? 0 : current.step,
+      paused: !restart && current.paused,
+    }));
+  }
+
+  function dismissTour() {
+    setTour({ open: false, step: 0, paused: false });
+    saveTourStatus("seen");
+  }
+
+  function exploreTour(destination, nextStep) {
+    setTour({ open: false, step: nextStep, paused: true });
+    saveTourStatus(`paused:${nextStep}`);
+    if (destination === "focus") {
+      setFocusTaskId(null);
+      setFocusOpen(true);
+      return;
+    }
+    if (destination === "views") {
+      setCategory("All Tasks");
+      setSearch("");
+      setTaskCategory("all");
+      requestAnimationFrame(() => viewHeading.current?.focus());
+      return;
+    }
+    requestAnimationFrame(() => {
+      if (destination === "schedule") {
+        const details = composer.current?.form?.querySelector(".task-details");
+        if (details) details.open = true;
+        details?.querySelector('input[type="date"]')?.focus();
+      } else {
+        composer.current?.focus();
+      }
+    });
+  }
 
   function mutate(id, action) {
     const task = tasks.find((item) => item._id === id);
@@ -259,28 +321,42 @@ export default function Dashboard() {
       task.termination_date &&
       dateKey(new Date(task.termination_date)) === dateKey(selectedDay),
   );
+  const taskNavigation = (className) => (
+    <nav aria-label="Workspace navigation" className={className}>
+      {categories.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          className={`nav-item ${category === item.label ? "active" : ""}`}
+          aria-current={category === item.label ? "page" : undefined}
+          onClick={() => {
+            setCategory(item.label);
+            setDrawer(null);
+          }}
+        >
+          <item.icon size={18} aria-hidden="true" />
+          <span>{item.label}</span>
+          <span className="count" aria-hidden="true">
+            {tasks.filter((task) => matchesCategory(task, item.label)).length}
+          </span>
+        </button>
+      ))}
+      <button
+        type="button"
+        className={`nav-item guide-link ${tour.paused ? "guide-pending" : ""}`}
+        aria-label={tour.paused ? "Continue guide" : "Workspace guide"}
+        onClick={() => openTour()}
+      >
+        <CircleHelp size={18} aria-hidden="true" />
+        <span className="guide-label">{tour.paused ? "Continue guide" : "Guide"}</span>
+        <span className="guide-compact-label">Guide</span>
+      </button>
+    </nav>
+  );
   const navigation = (
     <>
       <div className="sidebar-label">WORKSPACE / PERSONAL</div>
-      <nav aria-label="Task views" className="view-nav">
-        {categories.map((item) => (
-          <button
-            key={item.label}
-            className={`nav-item ${category === item.label ? "active" : ""}`}
-            aria-current={category === item.label ? "page" : undefined}
-            onClick={() => {
-              setCategory(item.label);
-              setDrawer(null);
-            }}
-          >
-            <item.icon size={18} />
-            <span>{item.label}</span>
-            <span className="count">
-              {tasks.filter((task) => matchesCategory(task, item.label)).length}
-            </span>
-          </button>
-        ))}
-      </nav>
+      {taskNavigation("view-nav")}
       <div className="sidebar-bottom">
         <div className="sync-card">
           <span className={`status-dot ${loadError ? "offline" : ""}`} />
@@ -380,7 +456,6 @@ export default function Dashboard() {
   return (
     <div className="app-shell" ref={dashboardRef}>
       <div className="dashboard-atmosphere" aria-hidden="true" />
-      <DigitRain />
       <SeasonalBackground variant="dashboard" seasonOverride={weather} />
       <a className="skip-link" href="#task-main">
         Skip to tasks
@@ -431,16 +506,14 @@ export default function Dashboard() {
           <ProfileAvatar key={agentHandle} handle={agentHandle} />
         </div>
       </header>
+      {taskNavigation("compact-nav")}
       <div className="workspace">
         <aside className="sidebar">{navigation}</aside>
         <main id="task-main" className="task-main">
           <div className="page-heading">
             <div>
               <div className="eyebrow">YOUR PERSONAL COMMAND CENTER</div>
-              <h1>
-                {category.replaceAll(" ", "_").toUpperCase()}
-                <span>.EXE</span>
-              </h1>
+              <h1 ref={viewHeading} tabIndex={-1}>{category}</h1>
               <p>{current.description}</p>
             </div>
             <div className="heading-actions">
@@ -682,8 +755,20 @@ export default function Dashboard() {
           title="Appearance and reminders"
           onClose={() => setSettingsOpen(false)}
         >
-          <AppearanceSettings weather={weather} onWeatherChange={setWeather} />
+          <AppearanceSettings
+            weather={weather}
+            onWeatherChange={setWeather}
+            onReplayTour={() => openTour(true)}
+          />
         </Modal>
+      )}
+      {tour.open && (
+        <WorkspaceTour
+          initialStep={tour.step}
+          onDismiss={dismissTour}
+          onExplore={exploreTour}
+          canFocus={tasks.some((task) => !isComplete(task))}
+        />
       )}
       <FocusMode
         tasks={tasks.filter((task) => !isComplete(task))}

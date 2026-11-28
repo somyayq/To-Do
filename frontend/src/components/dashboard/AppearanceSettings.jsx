@@ -3,7 +3,7 @@ import usePreferences from "../../hooks/usePreferences";
 import { sendSystemNotification } from "../../hooks/useReminders";
 import GlassSelect from "../ui/GlassSelect";
 
-export default function AppearanceSettings({ weather, onWeatherChange }) {
+export default function AppearanceSettings({ weather, onWeatherChange, onReplayTour }) {
   const [settings, update] = usePreferences();
   const [message, setMessage] = useState("");
   function change(values) {
@@ -37,6 +37,9 @@ export default function AppearanceSettings({ weather, onWeatherChange }) {
   }
   return (
     <div className="settings-content">
+      <button type="button" className="secondary-button" onClick={onReplayTour}>
+        Replay workspace tour
+      </button>
       <label className="dashboard-weather">
         <span>Dashboard weather</span>
         <GlassSelect
