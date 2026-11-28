@@ -332,11 +332,15 @@ input[type="checkbox"] {
   max-height: 180px;
   overflow: auto;
 }
-.focus-mini {
+.app-shell .focus-mini {
   position: fixed;
   bottom: 18px;
   right: 18px;
+  left: auto;
   z-index: 30;
+  width: max-content;
+  max-width: calc(100vw - 36px);
+  white-space: nowrap;
   background: #102027;
   box-shadow: 0 8px 30px #0006;
 }
@@ -408,8 +412,9 @@ input[type="checkbox"] {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  .focus-mini {
+  .app-shell .focus-mini {
     bottom: 10px;
     right: 10px;
+    max-width: calc(100vw - 20px);
   }
 }
