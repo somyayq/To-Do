@@ -19,6 +19,15 @@ const app = express();
 app.use(express.json());
 app.use(cors());
 
+// To keep the delopment alive and always runnnig!!
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    status: "ONLINE",
+    message: "SYSTEM_OPERATIONAL",
+    uptime: process.uptime(),
+  });
+});
+
 // SIGNUP
 app.post("/api/signup", async (req, res) => {
   try {

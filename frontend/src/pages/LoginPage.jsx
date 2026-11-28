@@ -29,7 +29,7 @@ const LoginPage = () => {
 
     try {
       // Note: Use your actual backend URL here
-      const response = await axios.post(`${import.meta.env.VITE_API_URL}/api/login`, {
+      const response = await axios.post(`${API_URL}/api/login`, {
         identity_handle: handle,
         access_key_hash: accessKey
       });

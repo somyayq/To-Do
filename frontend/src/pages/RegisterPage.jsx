@@ -27,7 +27,7 @@ const RegisterPage = () => {
         access_key_hash: accessKey // We send it to backend to be hashed
       });
 
-      setSystemMessage("IDENTITY_CREATED_SUCCESSFULLY");
+      setSystemMessage(response.data.message | "IDENTITY_INITILIZED_SUCCESSFULLY");
 
       // Redirect to login after 2 seconds
       setTimeout(() => {
