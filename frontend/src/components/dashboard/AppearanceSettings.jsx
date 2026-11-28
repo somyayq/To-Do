@@ -3,12 +3,13 @@ import usePreferences from "../../hooks/usePreferences";
 import { sendSystemNotification } from "../../hooks/useReminders";
 import GlassSelect from "../ui/GlassSelect";
 
-export default function AppearanceSettings({ weather, onWeatherChange, onReplayTour }) {
+export default function AppearanceSettings({ weather, onWeatherChange, onReplayTour, onAppearanceChange }) {
   const [settings, update] = usePreferences();
   const [message, setMessage] = useState("");
   function change(values) {
     try {
       update(values);
+      onAppearanceChange(values);
       setMessage("");
     } catch {
       setMessage("Your browser could not save these settings.");

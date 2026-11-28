@@ -66,7 +66,7 @@ export function createTaskSyncHandler({ Operation, isValidObjectId }) {
           $set: { ...payload, last_operation_id: operation_id },
           $inc: { revision: 1 },
         },
-        { new: true, runValidators: true },
+        { returnDocument: "after", runValidators: true },
       );
       if (!task)
         return res

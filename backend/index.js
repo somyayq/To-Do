@@ -15,10 +15,12 @@ import bcrypt from "bcryptjs";
 import { User } from "./models/users.js";
 import { Operation } from "./models/operations.js";
 import { createTaskSyncHandler } from "./taskSync.js";
+import { issuePreferenceSession, registerPreferenceRoutes } from "./accountPreferences.js";
 
 const app = express();
-app.use(express.json());
 app.use(cors());
+registerPreferenceRoutes(app, User);
+app.use(express.json());
 
 // To keep the delopment alive and always runnnig!!
 app.get("/api/health", (req, res) => {
@@ -26,7 +28,7 @@ app.get("/api/health", (req, res) => {
     status: "ONLINE",
     message: "SYSTEM_OPERATIONAL",
     api_version: 2,
-    features: ["task-sync", "subtasks", "recurrence", "soft-delete"],
+    features: ["task-sync", "subtasks", "recurrence", "soft-delete", "preference-sync"],
     uptime: process.uptime(),
   });
 });
@@ -59,7 +61,7 @@ app.post("/api/signup", async (req, res) => {
     return res.status(201).send({
       status: "IDENTITY_INITIALIZED",
       message: `NODE ACCESS GRANTED FOR ${identity.node_id}`,
-      payload: identity,
+      payload: { _id: identity._id, node_id: identity.node_id },
     });
   } catch (err) {
     if (err.code === 11000) {
@@ -94,9 +96,10 @@ app.post("/api/login", async (req, res) => {
     user.last_uplink = Date.now();
     await user.save();
 
-    return res.status(200).send({
+    return res.set("Cache-Control", "no-store").status(200).send({
       message: "LOGIN_SUCCESS",
-      user: user, // fixed: was 'identity', frontend expects 'user'
+      user: { _id: user._id, identity_handle: user.identity_handle, node_id: user.node_id },
+      preferenceToken: await issuePreferenceSession(user._id),
     });
   } catch (err) {
     res.status(500).send({ message: err.message });
@@ -186,7 +189,7 @@ app.patch("/api/operations/:id", async (req, res) => {
     const task = await Operation.findByIdAndUpdate(req.params.id, {
       directive: directive.trim(), termination_date: termination_date ?? null,
       reminder_time: reminder_time ?? null, threat_level,
-    }, { new: true, runValidators: true });
+    }, { returnDocument: "after", runValidators: true });
     if (!task) return res.status(404).json({ message: "Task not found. Refresh your workspace." });
     res.status(200).json(task);
   } catch (err) {

@@ -6,12 +6,18 @@ const defaults = {
   notifications: false,
 };
 let current;
+let currentKey;
 const listeners = new Set();
-function read() {
+const legacyKey = "task-os.appearance";
+function appearanceKey() {
+  const account = localStorage.getItem("agent_id");
+  return account ? `${legacyKey}.${account}` : legacyKey;
+}
+function read(key) {
   try {
     return {
       ...defaults,
-      ...JSON.parse(localStorage.getItem("task-os.appearance") || "{}"),
+      ...JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(legacyKey) ?? "{}"),
     };
   } catch {
     return defaults;
@@ -23,19 +29,25 @@ export const preferenceStore = {
     return () => listeners.delete(fn);
   },
   getSnapshot() {
-    return (current ??= read());
+    const key = appearanceKey();
+    if (!current || currentKey !== key) {
+      currentKey = key;
+      current = read(key);
+    }
+    return current;
   },
   update(change) {
     const next = { ...preferenceStore.getSnapshot(), ...change };
-    localStorage.setItem("task-os.appearance", JSON.stringify(next));
+    localStorage.setItem(currentKey, JSON.stringify(next));
     current = next;
     listeners.forEach((fn) => fn());
   },
 };
 if (typeof window !== "undefined")
   window.addEventListener("storage", (event) => {
-    if (event.key === "task-os.appearance") {
-      current = read();
+    if (event.key === appearanceKey()) {
+      currentKey = event.key;
+      current = read(currentKey);
       listeners.forEach((fn) => fn());
     }
   });

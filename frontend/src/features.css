@@ -261,6 +261,109 @@ input[type="checkbox"] {
   gap: 24px;
   font-size: 13px;
 }
+.profile-trigger {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 9px;
+  padding: 0;
+  background: transparent;
+}
+.profile-trigger:hover {
+  box-shadow: 0 0 12px rgb(var(--season-rgb) / 24%);
+}
+.app-shell .user-handle {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-form {
+  display: grid;
+  gap: 14px;
+  font-size: 13px;
+}
+.profile-form > p {
+  margin: 0;
+  line-height: 1.6;
+}
+.profile-field {
+  display: grid;
+  gap: 6px;
+}
+.profile-field input,
+.profile-field textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--season-rgb) / 25%);
+  border-radius: 9px;
+  background: rgb(var(--season-glass) / 50%);
+  color: #e8f1f3;
+}
+.profile-field textarea {
+  font: inherit;
+  resize: vertical;
+}
+.profile-field .muted {
+  font-size: 11px;
+}
+.profile-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profile-option-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.profile-option-group legend {
+  padding: 0 6px;
+  color: var(--accent);
+}
+.profile-option-group > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workspace-template-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  font-size: 11px;
+}
+.workspace-pins {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.workspace-pins .secondary-button {
+  min-height: 36px;
+  padding: 5px 9px;
+  font-size: 11px;
+}
+.upcoming-tasks {
+  display: grid;
+  gap: 8px;
+}
+.upcoming-tasks .secondary-button {
+  justify-content: space-between;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.upcoming-tasks time {
+  flex-shrink: 0;
+  color: var(--accent);
+}
 .settings-content > label {
   display: flex;
   flex-wrap: wrap;
@@ -294,129 +397,102 @@ input[type="checkbox"] {
 .settings-section .text-button {
   display: block;
 }
-.app-shell .workspace-tour {
-  width: min(510px, calc(100% - 24px));
-  padding: clamp(16px, 4vw, 28px);
-  border-radius: 18px;
-  background-color: rgb(var(--season-glass) / 94%);
+.app-shell {
+  --guide-accent: #d6b5ff;
+  --guide-ink: #28183e;
 }
-.workspace-tour .modal-heading {
-  margin-bottom: 16px;
-}
-.tour-progress {
+.workspace-tour {
   display: flex;
   align-items: center;
-  gap: 12px;
-  color: var(--accent);
-  font-size: 11px;
-}
-.tour-progress-track {
-  display: flex;
-  flex: 1;
-  gap: 5px;
-}
-.tour-progress-track span {
-  flex: 1;
-  height: 3px;
-  border-radius: 3px;
-  background: rgb(var(--season-rgb) / 18%);
-}
-.tour-progress-track .filled {
-  background: var(--accent);
-}
-.tour-step {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 14px;
-  margin: 20px 0 16px;
-}
-.tour-step-icon {
-  display: grid;
-  place-items: center;
-  align-self: start;
-  width: 44px;
-  height: 44px;
-  border: 1px solid rgb(var(--season-rgb) / 25%);
-  border-radius: 12px;
-  background: rgb(var(--season-rgb) / 10%);
-  color: var(--accent);
-}
-.tour-step h3 {
-  margin: 0 0 8px;
-  color: #eef8fa;
-  font-size: clamp(16px, 4vw, 20px);
-  line-height: 1.35;
-}
-.tour-step h3:focus {
-  outline: none;
-}
-.tour-step p,
-.tour-tip p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.65;
-}
-.tour-tip {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 11px;
-  border: 1px solid rgb(var(--season-rgb) / 20%);
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--guide-accent);
   border-radius: 10px;
-  background: rgb(var(--season-rgb) / 8%);
+  background: #211332;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 28%);
 }
-.tour-tip svg {
-  flex-shrink: 0;
-  color: var(--accent);
-}
-.tour-tip strong {
-  display: block;
-  color: var(--green);
-}
-.tour-actions,
-.tour-step-buttons {
+.tour-label,
+.tour-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+}
+.tour-label {
+  width: fit-content;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--guide-accent);
+  color: var(--guide-ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+.tour-message p {
+  margin: 3px 0 0;
+  color: #fcf7ff;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.tour-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--guide-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tour-link:focus-visible {
+  outline-color: var(--guide-accent);
+  outline-offset: 2px;
 }
 .tour-actions {
-  justify-content: space-between;
-  margin-top: 16px;
+  flex-shrink: 0;
 }
-.tour-step-buttons {
-  margin-left: auto;
+.tour-actions .text-button {
+  padding: 6px 2px;
+  font-size: 10px;
+  min-height: 32px;
+  color: var(--guide-accent);
 }
-.tour-step-buttons button {
-  padding-inline: 10px;
-  font-size: 12px;
-}
-.tour-explore {
-  display: flex;
+.tour-jump {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid rgb(var(--season-rgb) / 20%);
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 1px solid var(--guide-accent);
+  border-radius: 6px;
+  background: var(--guide-ink);
+  color: var(--guide-accent);
+  font-size: 10px;
+  white-space: nowrap;
 }
-.tour-explore .secondary-button,
-.tour-explore p {
-  font-size: 11px;
+.tour-jump:hover,
+.tour-jump:focus-visible {
+  background: var(--guide-accent);
+  color: var(--guide-ink);
 }
-.tour-explore p {
-  margin: 0;
-  line-height: 1.5;
+.tour-actions .icon-button {
+  width: 30px;
+  height: 32px;
 }
-.compact-nav,
-.guide-compact-label {
+.app-shell [data-guide-target] {
+  outline: 2px solid var(--guide-accent);
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 3px var(--guide-ink), 0 0 12px color-mix(in srgb, var(--guide-accent) 32%, transparent);
+}
+.compact-nav {
   display: none;
 }
-.app-shell .nav-item.guide-pending {
-  color: var(--accent);
-  border-color: rgb(var(--season-rgb) / 55%);
+.app-shell .guide-link[aria-pressed="true"] {
+  color: var(--guide-accent);
+  border-color: var(--guide-accent);
 }
 @media (max-width: 767px) {
+  .category-filter .glass-select {
+    min-width: 125px;
+  }
   .compact-nav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -438,11 +514,8 @@ input[type="checkbox"] {
     width: 15px;
     height: 15px;
   }
-  .compact-nav :is(.count, .guide-label) {
+  .compact-nav .count {
     display: none;
-  }
-  .compact-nav .guide-compact-label {
-    display: inline;
   }
 }
 .focus-content {
@@ -492,8 +565,38 @@ input[type="checkbox"] {
   width: max-content;
   max-width: calc(100vw - 36px);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   background: #102027;
   box-shadow: 0 8px 30px #0006;
+}
+.focus-completion-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 8px 10px;
+  border: 1px solid #42634c;
+  border-radius: 8px;
+  background: #142b24;
+  color: #d9f1dd;
+  font-size: 13px;
+}
+.focus-completion-inline > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.focus-completion svg {
+  flex-shrink: 0;
+}
+.focus-completion .icon-button {
+  width: 32px;
+  height: 32px;
+}
+.app-shell .focus-completion.toast {
+  inset: max(76px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
+  transform: none;
 }
 :root[data-animations="off"] .seasonal-background {
   display: none;

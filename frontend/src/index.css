@@ -2,7 +2,7 @@
 @import "react-day-picker/style.css";
 
 :root {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: "Plus Jakarta Sans Variable", system-ui, sans-serif;
   color: #aec3c8;
   background: #060e11;
   color-scheme: dark;
@@ -95,7 +95,7 @@ input:disabled {
   border-radius: 5px;
   padding: 10px 16px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 .primary-button {
   color: #072025;
@@ -326,7 +326,7 @@ input:disabled {
   margin: 0;
   color: #f0f8fa;
   font-size: clamp(26px, 3vw, 42px);
-  letter-spacing: -0.06em;
+  letter-spacing: -0.04em;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -472,6 +472,7 @@ progress::-moz-progress-bar {
 .task-title {
   margin: 0;
   font-size: 14px;
+  font-weight: 600;
   color: #e5eff2;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -722,7 +723,6 @@ progress::-moz-progress-bar {
 }
 .quote-card blockquote {
   margin: 12px 0;
-  font-family: Georgia, serif;
   font-size: 18px;
   line-height: 1.7;
   color: #d6e3e7;
@@ -1175,6 +1175,7 @@ progress::-moz-progress-bar {
 .auth-card h1 {
   color: #eef7fa;
   font-size: 27px;
+  font-weight: 700;
   margin: 0 0 12px;
   letter-spacing: -0.04em;
 }

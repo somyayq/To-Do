@@ -26,6 +26,12 @@
 .task-main > :not(.task-feed) {
   flex-shrink: 0;
 }
+.workspace-heading {
+  display: contents;
+}
+.workspace-heading > * {
+  flex-shrink: 0;
+}
 .app-shell .page-heading {
   margin-bottom: 18px;
 }
@@ -445,6 +451,23 @@
 }
 
 @media (max-height: 460px) and (min-width: 600px) {
+  .workspace-heading:has(.workspace-tour) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .workspace-heading:has(.workspace-tour) .page-heading {
+    flex-shrink: 0;
+    margin-bottom: 0;
+  }
+  .workspace-heading .workspace-tour {
+    flex: 1;
+    min-width: 0;
+  }
+  .compact-nav .nav-item {
+    flex-direction: row;
+    min-height: 36px;
+  }
   .auth-main .glass-scene {
     max-width: 680px;
   }

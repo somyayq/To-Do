@@ -21,6 +21,7 @@ import {
   Trash2,
   X,
   Settings2,
+  Files,
   Timer,
   GripVertical,
   ArrowUp,
@@ -42,10 +43,16 @@ import useWorkspace from "../hooks/useWorkspace";
 import usePreferences from "../hooks/usePreferences";
 import useReminders from "../hooks/useReminders";
 import { newTaskId, completeTask, moveTask } from "../lib/taskFeatures";
+import { defaultProfile, dashboardSections, workspaceGoals } from "../lib/profilePreferences";
+import { appearanceKeys, preferenceTokenKey } from "../lib/accountPreferenceStore";
+import { preferenceStore } from "../lib/preferences";
+import useAccountPreferences from "../hooks/useAccountPreferences";
 import AppearanceSettings from "../components/dashboard/AppearanceSettings";
 import FocusMode from "../components/dashboard/FocusMode";
 import TaskForm from "../components/dashboard/TaskForm";
 import ProfileAvatar from "../components/dashboard/ProfileAvatar";
+import ProfileSettings from "../components/dashboard/ProfileSettings";
+import TaskTemplates from "../components/dashboard/TaskTemplates";
 import WorkspaceTour from "../components/dashboard/WorkspaceTour";
 
 const categories = [
@@ -70,6 +77,7 @@ const categories = [
     description: "A record of everything you’ve accomplished.",
   },
 ];
+const guideSteps = ["task", "details", "views", "focus"];
 
 export default function Dashboard() {
   const agentId = localStorage.getItem("agent_id");
@@ -80,23 +88,24 @@ export default function Dashboard() {
   const loadError = workspace.error;
   const fetchTasks = workspace.refresh;
   const [preferences] = usePreferences();
+  const account = useAccountPreferences(agentId);
+  const accountValues = account.values;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const tourKey = `task-os.workspace-tour.${agentId}`;
-  const [tour, setTour] = useState(() => {
-    if (!agentId) return { open: false, step: 0, paused: false };
-    try {
-      const saved = localStorage.getItem(tourKey);
-      const paused = saved?.startsWith("paused:") ?? false;
-      return { open: !saved, step: paused ? Number(saved.slice(7)) : 0, paused };
-    } catch {
-      return { open: true, step: 0, paused: false };
-    }
+  const profile = { ...defaultProfile, ...accountValues };
+  const [profileMode, setProfileMode] = useState(() => {
+    return agentId && !accountValues.guideSeen ? "setup" : null;
   });
+  const showProfile = profileMode === "edit" ||
+    (profileMode === "setup" && account.loaded && !accountValues.guideSeen);
+  const [guideIndex, setGuideIndex] = useState(null);
+  const guideStep = guideSteps[guideIndex];
   const [focusOpen, setFocusOpen] = useState(false);
   const [focusTaskId, setFocusTaskId] = useState(null);
   const [taskCategory, setTaskCategory] = useState("all");
-  const [category, setCategory] = useState("My Day");
-  const [weather, setWeather] = useState(() => {
+  const [selectedView, setCategory] = useState(null);
+  const category = selectedView ?? profile.homeView;
+  const [initialWeather] = useState(() => {
     const requested = import.meta.env.DEV
       ? new URLSearchParams(window.location.search).get("season")
       : null;
@@ -104,10 +113,12 @@ export default function Dashboard() {
       ? requested
       : "auto";
   });
+  const weather = accountValues.weather ?? initialWeather;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("newest");
   const [drawer, setDrawer] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [notice, setNotice] = useState(null);
   const [selectedDay, setSelectedDay] = useState(new Date());
   const [quote, setQuote] = useState({
@@ -116,7 +127,7 @@ export default function Dashboard() {
   });
   const [quoteLoading, setQuoteLoading] = useState(false);
   const composer = useRef(null);
-  const viewHeading = useRef(null);
+  const templatesRef = useRef(null);
   const dashboardRef = useRef(null);
   useGlassReflection(
     dashboardRef,
@@ -126,6 +137,19 @@ export default function Dashboard() {
   useEffect(() => {
     if (!agentId) window.location.replace("/");
   }, [agentId]);
+
+  useEffect(() => {
+    const current = preferenceStore.getSnapshot();
+    const change = Object.fromEntries(appearanceKeys
+      .filter((name) => Object.hasOwn(accountValues, name) && accountValues[name] !== current[name])
+      .map((name) => [name, accountValues[name]]));
+    if (!Object.keys(change).length) return;
+    try {
+      preferenceStore.update(change);
+    } catch {
+      // Preferences can still sync even when local storage is unavailable.
+    }
+  }, [accountValues]);
 
   useEffect(() => {
     if (!notice || notice.type === "error") return;
@@ -140,6 +164,21 @@ export default function Dashboard() {
   );
   useReminders(workspace.tasks, agentId, preferences.notifications, onReminder);
 
+  function saveProfile(next) {
+    if (next.homeView !== profile.homeView) {
+      setCategory(null);
+      setSearch("");
+      setTaskCategory("all");
+    }
+    const patch = Object.fromEntries(Object.keys(defaultProfile)
+      .filter((name) => profileMode === "setup" || next[name] !== profile[name])
+      .map((name) => [name, next[name]]));
+    if (profileMode === "setup") patch.guideSeen = true;
+    if (Object.keys(patch).length) account.update(patch);
+    setProfileMode(null);
+    if (profileMode === "setup") openTour(true);
+  }
+
   function saveTourStatus(status) {
     try {
       localStorage.setItem(tourKey, status);
@@ -151,42 +190,68 @@ export default function Dashboard() {
   function openTour(restart = false) {
     setSettingsOpen(false);
     setDrawer(null);
-    setTour((current) => ({
-      open: true,
-      step: restart ? 0 : current.step,
-      paused: !restart && current.paused,
-    }));
+    let index = 0;
+    if (!restart) {
+      try {
+        const saved = localStorage.getItem(tourKey);
+        const match = /^(?:active|paused):(\d+)$/.exec(saved);
+        const previous = match ? Number(match[1]) : 0;
+        if (previous === 4) index = 3;
+        else if (guideSteps[previous]) index = previous;
+      } catch {
+        // Start at the first step if saved progress is unavailable.
+      }
+    }
+    setGuideIndex(index);
+    saveTourStatus(`active:${index}`);
   }
 
   function dismissTour() {
-    setTour({ open: false, step: 0, paused: false });
+    setGuideIndex(null);
     saveTourStatus("seen");
   }
 
-  function exploreTour(destination, nextStep) {
-    setTour({ open: false, step: nextStep, paused: true });
-    saveTourStatus(`paused:${nextStep}`);
-    if (destination === "focus") {
-      setFocusTaskId(null);
-      setFocusOpen(true);
-      return;
+  function advanceTour(expectedStep) {
+    if (!guideStep || guideStep !== expectedStep) return;
+    const next = guideIndex + 1;
+    if (next === guideSteps.length) {
+      dismissTour();
+    } else {
+      setGuideIndex(next);
+      saveTourStatus(`active:${next}`);
     }
-    if (destination === "views") {
-      setCategory("All Tasks");
-      setSearch("");
-      setTaskCategory("all");
-      requestAnimationFrame(() => viewHeading.current?.focus());
-      return;
+  }
+
+  function openFocus(taskId = null) {
+    setFocusTaskId(taskId);
+    setFocusOpen(true);
+  }
+
+  function applyTemplate(template) {
+    templatesRef.current?.applyTemplate(template);
+    setTemplatesOpen(false);
+    requestAnimationFrame(() => composer.current?.focus());
+  }
+
+  function signOut() {
+    const tokenKey = preferenceTokenKey(agentId);
+    const token = localStorage.getItem(tokenKey);
+    if (token) {
+      const endpoint = new URL(`${api.defaults.baseURL}/preferences/session`, location.href);
+      void fetch(endpoint, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+      }).catch(() => {});
     }
-    requestAnimationFrame(() => {
-      if (destination === "schedule") {
-        const details = composer.current?.form?.querySelector(".task-details");
-        if (details) details.open = true;
-        details?.querySelector('input[type="date"]')?.focus();
-      } else {
-        composer.current?.focus();
-      }
-    });
+    [tokenKey, "agent_id", "agent_handle", "node_id"].forEach((key) => localStorage.removeItem(key));
+    window.location.assign("/");
+  }
+
+  function selectView(view) {
+    setCategory(view);
+    setDrawer(null);
+    if (view === "All Tasks") advanceTour("views");
   }
 
   function mutate(id, action) {
@@ -244,6 +309,7 @@ export default function Dashboard() {
         if (!matchesCategory(task, category)) setCategory("All Tasks");
         setSearch("");
         setTaskCategory("all");
+        advanceTour("task");
       }
       setNotice({
         type: "success",
@@ -311,8 +377,39 @@ export default function Dashboard() {
   }
 
   const visible = selectTasks(tasks, { category, search, sort, taskCategory });
+  const focusTasks = tasks.filter((task) => !isComplete(task));
+  const guideInFocus = focusOpen && guideStep === "focus";
+  const guide = guideStep && (
+    <WorkspaceTour
+      step={guideStep}
+      number={guideIndex + 1}
+      total={guideSteps.length}
+      inFocus={guideInFocus}
+      canFocus={focusTasks.length > 0}
+      taskExample={workspaceGoals[profile.goal]}
+      displayName={profile.displayName}
+      onOpenTemplates={() => setTemplatesOpen(true)}
+      onOpenProfile={() => setProfileMode("edit")}
+      onSkip={() => advanceTour(guideStep)}
+      onDismiss={dismissTour}
+    />
+  );
   const current = categories.find((item) => item.label === category);
   const completed = tasks.filter(isComplete).length;
+  const today = dateKey(new Date());
+  const todayCount = tasks.filter((task) => matchesCategory(task, "My Day")).length;
+  const upcomingTasks = focusTasks
+    .filter((task) => task.termination_date && dateKey(new Date(task.termination_date)) > today)
+    .sort((a, b) => new Date(a.termination_date) - new Date(b.termination_date));
+  const pinnedActions = {
+    today: { icon: CheckCheck, count: todayCount, open: () => {
+      setSearch("");
+      setTaskCategory("all");
+      selectView("My Day");
+    } },
+    upcoming: { icon: CalendarDays, count: upcomingTasks.length, open: () => setDrawer("upcoming") },
+    focus: { icon: Timer, open: () => openFocus() },
+  };
   const taskCategories = [
     ...new Set(tasks.map((task) => task.category || "General")),
   ].sort();
@@ -329,10 +426,8 @@ export default function Dashboard() {
           type="button"
           className={`nav-item ${category === item.label ? "active" : ""}`}
           aria-current={category === item.label ? "page" : undefined}
-          onClick={() => {
-            setCategory(item.label);
-            setDrawer(null);
-          }}
+          data-guide-target={guideStep === "views" && item.label === "All Tasks" ? "" : undefined}
+          onClick={() => selectView(item.label)}
         >
           <item.icon size={18} aria-hidden="true" />
           <span>{item.label}</span>
@@ -343,13 +438,13 @@ export default function Dashboard() {
       ))}
       <button
         type="button"
-        className={`nav-item guide-link ${tour.paused ? "guide-pending" : ""}`}
-        aria-label={tour.paused ? "Continue guide" : "Workspace guide"}
-        onClick={() => openTour()}
+        className="nav-item guide-link"
+        aria-label="Workspace guide"
+        aria-pressed={Boolean(guideStep)}
+        onClick={guideStep ? dismissTour : () => openTour()}
       >
         <CircleHelp size={18} aria-hidden="true" />
-        <span className="guide-label">{tour.paused ? "Continue guide" : "Guide"}</span>
-        <span className="guide-compact-label">Guide</span>
+        <span>Guide</span>
       </button>
     </nav>
   );
@@ -377,12 +472,7 @@ export default function Dashboard() {
         </div>
         <button
           className="logout"
-          onClick={() => {
-            ["agent_id", "agent_handle", "node_id"].forEach((key) =>
-              localStorage.removeItem(key),
-            );
-            window.location.assign("/");
-          }}
+          onClick={signOut}
         >
           <Power size={16} /> Sign out
         </button>
@@ -435,7 +525,7 @@ export default function Dashboard() {
           <p className="muted">Nothing scheduled. A little breathing room.</p>
         )}
       </div>
-      <div className="quote-card">
+      {profile.showQuote && <div className="quote-card">
         <Quote size={22} />
         <blockquote>“{quote.text}”</blockquote>
         <div>
@@ -449,7 +539,7 @@ export default function Dashboard() {
             <RefreshCw size={16} className={quoteLoading ? "spin" : ""} />
           </button>
         </div>
-      </div>
+      </div>}
     </>
   );
 
@@ -478,10 +568,8 @@ export default function Dashboard() {
           <button
             className="icon-button"
             aria-label="Open focus mode"
-            onClick={() => {
-              setFocusTaskId(null);
-              setFocusOpen(true);
-            }}
+            data-guide-target={guideStep === "focus" ? "" : undefined}
+            onClick={() => openFocus()}
           >
             <Timer size={18} />
           </button>
@@ -502,51 +590,65 @@ export default function Dashboard() {
                   ? "PENDING"
                   : "CONNECTED"}
           </span>
-          <span className="user-handle">{agentHandle}</span>
-          <ProfileAvatar key={agentHandle} handle={agentHandle} />
+          <span className="user-handle">{profile.displayName || agentHandle}</span>
+          <button
+            type="button"
+            className="profile-trigger"
+            aria-label="Profile and preferences"
+            aria-haspopup="dialog"
+            onClick={() => setProfileMode("edit")}
+          >
+            <ProfileAvatar key={agentHandle} handle={agentHandle} />
+          </button>
         </div>
       </header>
       {taskNavigation("compact-nav")}
       <div className="workspace">
         <aside className="sidebar">{navigation}</aside>
         <main id="task-main" className="task-main">
-          <div className="page-heading">
-            <div>
-              <div className="eyebrow">YOUR PERSONAL COMMAND CENTER</div>
-              <h1 ref={viewHeading} tabIndex={-1}>{category}</h1>
-              <p>{current.description}</p>
+          <div className="workspace-heading">
+            <div className="page-heading">
+              <div>
+                <div className="eyebrow">
+                  {profile.displayName ? `Welcome, ${profile.displayName}` : "YOUR PERSONAL COMMAND CENTER"}
+                </div>
+                <h1>{category}</h1>
+                <p>{current.description}</p>
+              </div>
+              <div className="heading-actions">
+                <button
+                  className="icon-button"
+                  aria-label="Refresh tasks"
+                  onClick={() => fetchTasks()}
+                  disabled={loading}
+                >
+                  <RefreshCw size={18} className={loading ? "spin" : ""} />
+                </button>
+                <button
+                  className="icon-button calendar-toggle"
+                  aria-label="Open schedule"
+                  onClick={() => setDrawer("calendar")}
+                >
+                  <CalendarDays size={19} />
+                </button>
+              </div>
             </div>
-            <div className="heading-actions">
-              <button
-                className="icon-button"
-                aria-label="Refresh tasks"
-                onClick={() => fetchTasks()}
-                disabled={loading}
-              >
-                <RefreshCw size={18} className={loading ? "spin" : ""} />
-              </button>
-              <button
-                className="icon-button calendar-toggle"
-                aria-label="Open schedule"
-                onClick={() => setDrawer("calendar")}
-              >
-                <CalendarDays size={19} />
-              </button>
-            </div>
-          </div>
-          <div className="progress-strip">
-            <CheckCheck size={19} />
-            <span>
-              <strong>{completed}</strong> of {tasks.length} tasks complete
-            </span>
-            <progress
-              aria-label="Workspace completion"
-              value={completed}
-              max={tasks.length || 1}
-            />
-            <span>
-              {tasks.length ? Math.round((completed / tasks.length) * 100) : 0}%
-            </span>
+            {guide && !guideInFocus ? guide : (
+              <div className="progress-strip">
+                <CheckCheck size={19} />
+                <span>
+                  <strong>{completed}</strong> of {tasks.length} tasks complete
+                </span>
+                <progress
+                  aria-label="Workspace completion"
+                  value={completed}
+                  max={tasks.length || 1}
+                />
+                <span>
+                  {tasks.length ? Math.round((completed / tasks.length) * 100) : 0}%
+                </span>
+              </div>
+            )}
           </div>
           <div className="task-toolbar">
             <div className="search-field">
@@ -597,11 +699,28 @@ export default function Dashboard() {
                 ]}
               />
             </label>
+            <button type="button" className="text-button workspace-template-button" onClick={() => setTemplatesOpen(true)}>
+              <Files size={14} aria-hidden="true" /> Templates
+            </button>
             {sort === "manual" && (
               <span>Drag tasks or use their move buttons to reorder.</span>
             )}
           </div>
           <div className="task-feed custom-scrollbar">
+            {profile.pinnedSections.length > 0 && (
+              <nav className="workspace-pins" aria-label="Pinned dashboard sections">
+                {profile.pinnedSections.map((section) => {
+                  const action = pinnedActions[section];
+                  return (
+                    <button type="button" className="secondary-button" key={section} onClick={action.open}>
+                      <action.icon size={15} aria-hidden="true" />
+                      {dashboardSections[section]}
+                      {action.count !== undefined && <span className="count">{action.count}</span>}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
             {Object.entries(workspace.conflicts).map(([id, remote]) => (
               <div className="error-panel" key={id}>
                 <p>
@@ -694,7 +813,7 @@ export default function Dashboard() {
                       className="text-button"
                       onClick={() =>
                         category === "My Day" || category === "Important"
-                          ? setCategory("All Tasks")
+                          ? selectView("All Tasks")
                           : composer.current?.focus()
                       }
                     >
@@ -724,10 +843,7 @@ export default function Dashboard() {
                         : null
                     }
                     onSubtask={(id) => toggleSubtask(task, id)}
-                    onFocus={() => {
-                      setFocusTaskId(task._id);
-                      setFocusOpen(true);
-                    }}
+                    onFocus={() => openFocus(task._id)}
                     onToggle={() => mutate(task._id, "toggle")}
                     onStar={() => mutate(task._id, "star")}
                     onDelete={() => mutate(task._id, "delete")}
@@ -741,7 +857,11 @@ export default function Dashboard() {
             onSave={saveTask}
             defaultToday={category === "My Day"}
             inputRef={composer}
+            templatesRef={templatesRef}
             categories={taskCategories}
+            suggestedCategory={profile.goal}
+            guideStep={guideStep}
+            onOpenDetails={() => advanceTour("details")}
           />
           <footer className="workspace-footer">
             <span>SMALL STEPS. REAL PROGRESS.</span>
@@ -750,6 +870,21 @@ export default function Dashboard() {
         </main>
         <aside className="calendar-sidebar">{calendar}</aside>
       </div>
+      {showProfile && (
+        <ProfileSettings
+          profile={profile}
+          handle={agentHandle}
+          setup={profileMode === "setup"}
+          onSave={saveProfile}
+          syncStatus={account.status}
+          savedLocally={account.savedLocally}
+          onClose={() => profileMode === "setup" ? saveProfile(defaultProfile) : setProfileMode(null)}
+          onAppearance={() => {
+            setProfileMode(null);
+            setSettingsOpen(true);
+          }}
+        />
+      )}
       {settingsOpen && (
         <Modal
           title="Appearance and reminders"
@@ -757,29 +892,54 @@ export default function Dashboard() {
         >
           <AppearanceSettings
             weather={weather}
-            onWeatherChange={setWeather}
+            onWeatherChange={(value) => account.update({ weather: value })}
+            onAppearanceChange={(values) => {
+              const patch = Object.fromEntries(Object.entries(values)
+                .filter(([name]) => appearanceKeys.includes(name)));
+              if (Object.keys(patch).length) account.update(patch);
+            }}
             onReplayTour={() => openTour(true)}
           />
         </Modal>
       )}
-      {tour.open && (
-        <WorkspaceTour
-          initialStep={tour.step}
-          onDismiss={dismissTour}
-          onExplore={exploreTour}
-          canFocus={tasks.some((task) => !isComplete(task))}
-        />
-      )}
       <FocusMode
-        tasks={tasks.filter((task) => !isComplete(task))}
+        tasks={focusTasks}
         agentId={agentId}
         requestedTaskId={focusTaskId}
+        defaultMinutes={profile.focusMinutes}
+        systemNotifications={preferences.notifications}
         open={focusOpen}
         onClose={() => setFocusOpen(false)}
-        onOpen={() => setFocusOpen(true)}
+        onOpen={() => openFocus(focusTaskId)}
         onComplete={(id) => mutate(id, "toggle")}
+        guide={guideInFocus ? guide : null}
+        onStart={() => advanceTour("focus")}
       />
-      {drawer && (
+      {drawer === "upcoming" && (
+        <Modal title="Upcoming tasks" onClose={() => setDrawer(null)}>
+          {upcomingTasks.length ? (
+            <div className="upcoming-tasks">
+              {upcomingTasks.map((task) => (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  key={task._id}
+                  onClick={() => {
+                    setDrawer(null);
+                    setEditing(task);
+                  }}
+                >
+                  <span>{task.directive}</span>
+                  <time dateTime={dateKey(new Date(task.termination_date))}>
+                    {new Date(task.termination_date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  </time>
+                </button>
+              ))}
+            </div>
+          ) : <p>No upcoming tasks. Add a future due date to see it here.</p>}
+        </Modal>
+      )}
+      {drawer && drawer !== "upcoming" && (
         <Modal
           title={
             drawer === "calendar" ? "Your schedule" : "Workspace navigation"
@@ -793,6 +953,15 @@ export default function Dashboard() {
             {drawer === "calendar" ? calendar : navigation}
           </div>
         </Modal>
+      )}
+      {templatesOpen && (
+        <TaskTemplates
+          goal={profile.goal}
+          templates={accountValues.templates ?? []}
+          onSave={(templates) => account.update({ templates })}
+          onApply={applyTemplate}
+          onClose={() => setTemplatesOpen(false)}
+        />
       )}
       {editing && (
         <Modal title="Edit task" onClose={() => setEditing(null)}>

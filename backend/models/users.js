@@ -55,6 +55,10 @@ const IdentitySchema = new mongoose.Schema({
     type: Date,
     default: Date.now,
   },
+  preferences: {
+    type: mongoose.Schema.Types.Mixed,
+    default: () => ({}),
+  },
 });
 
 // Rename the model to "Identity" to match the "Identity verification" text

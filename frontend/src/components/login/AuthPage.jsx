@@ -8,6 +8,7 @@ import SystemFooter from "./SystemFooter";
 import GlassCard from "./GlassCard";
 import SeasonalBackground from "./SeasonalBackground";
 import { api, errorMessage } from "../../lib/api";
+import { preferenceTokenKey } from "../../lib/accountPreferenceStore";
 
 export default function AuthPage({ register = false }) {
   const [handle, setHandle] = useState("");
@@ -53,6 +54,9 @@ export default function AuthPage({ register = false }) {
         setSuccess(data.message || "Account created. Your workspace is ready.");
       } else {
         localStorage.setItem("agent_id", data.user._id);
+        const tokenKey = preferenceTokenKey(data.user._id);
+        if (data.preferenceToken) localStorage.setItem(tokenKey, data.preferenceToken);
+        else localStorage.removeItem(tokenKey);
         localStorage.setItem(
           "agent_handle",
           data.user.identity_handle || handle.trim(),

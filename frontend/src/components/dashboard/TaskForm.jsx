@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useImperativeHandle, useState } from "react";
 import { Check, Loader2, Plus, Trash2 } from "lucide-react";
 import { dateKey, toDateValue } from "../../lib/tasks";
 import GlassSelect from "../ui/GlassSelect";
@@ -9,25 +9,40 @@ export default function TaskForm({
   onCancel,
   defaultToday,
   inputRef,
+  templatesRef,
   categories = [],
+  suggestedCategory = "General",
+  guideStep,
+  onOpenDetails,
 }) {
   const id = useId();
   const [title, setTitle] = useState(initial?.directive || "");
-  const [due, setDue] = useState(
-    toDateValue(initial?.termination_date) ||
-      (defaultToday ? dateKey(new Date()) : ""),
-  );
+  const [dueDraft, setDue] = useState(initial ? toDateValue(initial.termination_date) : null);
+  const due = dueDraft ?? (defaultToday ? dateKey(new Date()) : "");
   const [time, setTime] = useState(initial?.reminder_time || "");
   const [priority, setPriority] = useState(
     initial?.threat_level || "LOW_THREAT",
   );
   const [notes, setNotes] = useState(initial?.notes || "");
-  const [category, setCategory] = useState(initial?.category || "General");
+  const [categoryDraft, setCategory] = useState(initial?.category ?? null);
+  const category = categoryDraft ?? suggestedCategory;
   const [recurrence, setRecurrence] = useState(initial?.recurrence || "none");
   const [subtasks, setSubtasks] = useState(initial?.subtasks || []);
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  useImperativeHandle(templatesRef, () => ({
+    applyTemplate(template) {
+      setTitle(template.title);
+      setNotes(template.notes);
+      setCategory(template.category);
+      setSubtasks(template.steps.map((title) => ({
+        id: crypto.randomUUID(), title, completed: false,
+      })));
+      setSubtaskTitle("");
+      setSaveError("");
+    },
+  }), []);
   async function submit(event) {
     event.preventDefault();
     if (!title.trim() || saving) return;
@@ -62,7 +77,7 @@ export default function TaskForm({
       setTitle("");
       setTime("");
       setPriority("LOW_THREAT");
-      setDue(defaultToday ? dateKey(new Date()) : "");
+      setDue(null);
       setNotes("");
       setSubtasks([]);
       setRecurrence("none");
@@ -90,12 +105,16 @@ export default function TaskForm({
       <label className="section-label" htmlFor={`${id}-title`}>
         {initial ? "TASK DETAILS" : "ADD A NEW TASK"}
       </label>
-      <div className="composer-title">
+      <div
+        className="composer-title"
+        data-guide-target={guideStep === "task" && !title.trim() ? "" : undefined}
+      >
         <Plus size={20} />
         <input
           ref={inputRef}
           id={`${id}-title`}
           aria-label="Task title"
+          aria-describedby={guideStep === "task" ? "workspace-guide-instruction" : undefined}
           placeholder="What would you like to get done?"
           required
           maxLength={500}
@@ -104,8 +123,19 @@ export default function TaskForm({
           disabled={saving}
         />
       </div>
-      <details className="task-details" open={initial ? true : undefined}>
-        <summary>Schedule &amp; task details</summary>
+      <details
+        className="task-details"
+        open={initial ? true : undefined}
+        onToggle={(event) => {
+          if (event.currentTarget.open) onOpenDetails?.();
+        }}
+      >
+        <summary
+          data-guide-target={guideStep === "details" ? "" : undefined}
+          aria-describedby={guideStep === "details" ? "workspace-guide-instruction" : undefined}
+        >
+          Schedule &amp; task details
+        </summary>
         <div className="details-fields">
           <div className="composer-options">
             <label>
@@ -286,6 +316,7 @@ export default function TaskForm({
         )}
         <button
           className="primary-button"
+          data-guide-target={guideStep === "task" && title.trim() ? "" : undefined}
           disabled={saving || !title.trim()}
           type="submit"
         >

@@ -1,20 +1,17 @@
 import { useEffect } from "react";
 import { reminderDate } from "../lib/taskFeatures";
 
-export async function sendSystemNotification(title, body, tag) {
+export async function sendSystemNotification(title, body, tag, options = {}) {
   if (!("Notification" in window) || Notification.permission !== "granted")
     return;
   const registration =
     "serviceWorker" in navigator
       ? await navigator.serviceWorker.getRegistration()
       : null;
+  const notification = { body, tag, icon: "/icon.svg", ...options };
   if (registration)
-    await registration.showNotification(title, {
-      body,
-      tag,
-      icon: "/icon.svg",
-    });
-  else new Notification(title, { body, tag });
+    await registration.showNotification(title, notification);
+  else new Notification(title, notification);
 }
 
 export default function useReminders(tasks, agentId, enabled, onReminder) {
