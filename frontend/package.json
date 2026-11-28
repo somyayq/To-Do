@@ -25,6 +25,7 @@
     "@tsparticles/updater-roll": "^4.6.0",
     "@tsparticles/updater-rotate": "^4.6.0",
     "@tsparticles/updater-wobble": "^4.6.0",
+    "@vercel/analytics": "^2.0.1",
     "axios": "^1.13.5",
     "lucide-react": "^0.575.0",
     "react": "^19.2.0",
